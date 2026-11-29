@@ -9,7 +9,6 @@ import {
   mergeAnimeCards,
   getHidoriTitleIndex,
   getMalzPopularRanking,
-  topUpPopularRanking,
 } from '@/lib/sources';
 import { HeroSection } from '@/components/HeroSection';
 import { PopularRanking } from '@/components/PopularRanking';
@@ -62,9 +61,8 @@ export default async function HomePage() {
       }))
   );
 
-  /* Sumber utama peringkat: arsip Malz (views + favorit). Daftar populer
-     Hidori hanya dipakai kalau Malz sedang tidak bisa dihubungi, supaya
-     bagian ini tidak pernah kosong. */
+  /* Peringkat ini harus selalu berasal dari arsip Malz. Jika upstream sedang
+     tidak tersedia, sembunyikan daftar daripada menggantinya dengan Hidori. */
   const [komikFeed, webtoonFeed, filmFeed] = await Promise.all([
     getKomikFeed(14),
     getWebtoonFeed(14),
@@ -73,19 +71,11 @@ export default async function HomePage() {
     getFilmFeedSafe(14),
   ]);
 
-  const malzRanking = await getMalzPopularRanking(5).catch(() => null);
-  const popular =
-    malzRanking && malzRanking.trending.length > 0
-      ? malzRanking
-      : await Promise.all([
-          topUpPopularRanking(home.popular.weekly).then(withoutAdult),
-          topUpPopularRanking(home.popular.monthly).then(withoutAdult),
-          topUpPopularRanking(home.popular.alltime).then(withoutAdult),
-        ]).then(([weekly, monthly, alltime]) => ({
-          trending: weekly,
-          favorite: monthly,
-          mostViewed: alltime,
-        }));
+  const popular = await getMalzPopularRanking(5).catch(() => ({
+    trending: [],
+    favorite: [],
+    mostViewed: [],
+  }));
 
   const ongoingWithArchive = withoutAdult(
     mergeAnimeCards(ongoing, archiveByStatus(archive, 'Ongoing', 8), hidoriIndex)

@@ -501,15 +501,6 @@ export async function getMalzArchivePool(): Promise<AnimeCardItem[]> {
   }
 }
 
-export async function getMalzTrendingCards(limit = 20): Promise<AnimeCardItem[]> {
-  try {
-    const items = await getMalzTrending(Math.max(limit, 20));
-    return items.map(malzToCard);
-  } catch {
-    return [];
-  }
-}
-
 export async function searchMalzCards(query: string, page = 0): Promise<AnimeCardItem[]> {
   try {
     const items = await getMalzSearch(query, page, 'views');
@@ -599,12 +590,22 @@ export interface MalzPopularRanking {
  * daftar populer Hidori. Daftar Hidori sering memuat judul yang tidak cocok
  * dengan katalog Aznime (judul salah, entri duplikat, atau anime yang tidak
  * ada di sumber lain), sedangkan Malz membawa angka views dan favorit yang
- * bisa diverifikasi. Kalau Malz tidak bisa dihubungi, pemanggil memakai
- * daftar Hidori sebagai cadangan supaya bagian ini tidak kosong.
+ * bisa diverifikasi. Bila endpoint trending kosong, daftar populer Malz sendiri
+ * dipakai sebagai cadangan.
  */
 export async function getMalzPopularRanking(limit = 5): Promise<MalzPopularRanking> {
-  const items = await getMalzTrending(40);
-  const usable = items.filter((anime) => anime.id && (anime.judul || '').trim());
+  const trending = await getMalzTrending(40).catch(() => []);
+  let usable = trending.filter((anime) => anime.id && (anime.judul || '').trim());
+
+  if (usable.length === 0) {
+    const home = await getMalzHome(60);
+    const fallback = home.populer?.length
+      ? home.populer
+      : home.hangat?.length
+        ? home.hangat
+        : home.items || [];
+    usable = fallback.filter((anime) => anime.id && (anime.judul || '').trim());
+  }
 
   const build = (list: MalzAnime[]): PopularAnimeItem[] =>
     list.slice(0, limit).map((anime, i) => cardToPopularItem(malzToCard(anime), i + 1));
@@ -614,28 +615,6 @@ export async function getMalzPopularRanking(limit = 5): Promise<MalzPopularRanki
     favorite: build([...usable].sort((a, b) => malzMetric(b.favorit) - malzMetric(a.favorit))),
     mostViewed: build([...usable].sort((a, b) => malzMetric(b.views) - malzMetric(a.views))),
   };
-}
-
-/**
- * Cadangan: peringkat Hidori. Kalau suatu periode belum sampai 5 judul, sisa
- * slot diisi trending Malz yang belum ada di Hidori supaya komponennya tidak
- * pernah kosong.
- */
-export async function topUpPopularRanking(periods: PopularAnimeItem[]): Promise<PopularAnimeItem[]> {
-  if (periods.length >= 5) return periods.slice(0, 5);
-
-  const trending = await getMalzTrendingCards(30);
-  const keys = buildTitleKeySet(periods, new Set());
-  const result = [...periods];
-
-  for (const card of trending) {
-    if (result.length >= 5) break;
-    if (isKnownTitle(card, keys)) continue;
-    keys.add(primaryTitleKey(card));
-    result.push(cardToPopularItem(card, result.length + 1));
-  }
-
-  return result;
 }
 
 const MALZ_SEARCH_PAGE_SIZE = 60;
