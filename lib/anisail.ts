@@ -1,4 +1,8 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { UpstreamError } from './scraper/utils';
+
+const execFileAsync = promisify(execFile);
 
 export const ANISAIL_BASE_URL = (
   process.env.ANISAIL_BASE_URL || 'https://anisail.com'
@@ -54,6 +58,50 @@ function writeCache(key: string, value: unknown, ttlSeconds: number): void {
   cache.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
 }
 
+async function curlText(url: URL, expectedOrigin: string): Promise<string> {
+  const { stdout } = await execFileAsync(
+    'curl',
+    [
+      '--silent',
+      '--show-error',
+      '--location',
+      '--max-time',
+      '18',
+      '--connect-timeout',
+      '8',
+      '--max-filesize',
+      '2097152',
+      '--proto',
+      '=https',
+      '--proto-redir',
+      '=https',
+      '--user-agent',
+      USER_AGENT,
+      '--referer',
+      `${ANISAIL_BASE_URL}/`,
+      '--header',
+      'Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+      '--header',
+      'Accept-Language: id-ID,id;q=0.9,en-US;q=0.8',
+      '--write-out',
+      '\n__ANISAIL_CURL_META__%{http_code} %{url_effective}',
+      url.href,
+    ],
+    { encoding: 'utf8', timeout: 20_000, maxBuffer: 3 * 1024 * 1024 }
+  );
+  const marker = '\n__ANISAIL_CURL_META__';
+  const markerIndex = stdout.lastIndexOf(marker);
+  if (markerIndex < 0) throw new Error('AniSail curl response is missing metadata');
+  const body = stdout.slice(0, markerIndex);
+  const [statusText, effectiveUrl] = stdout.slice(markerIndex + marker.length).trim().split(/\s+/, 2);
+  const status = Number(statusText);
+  const finalUrl = new URL(effectiveUrl || '');
+  if (status !== 200 || finalUrl.origin !== expectedOrigin || finalUrl.protocol !== 'https:') {
+    throw new Error(`AniSail curl returned HTTP ${status}`);
+  }
+  return body;
+}
+
 async function fetchText(path: string, revalidate: number): Promise<string> {
   const url = new URL(path, `${ANISAIL_BASE_URL}/`);
   const base = new URL(ANISAIL_BASE_URL);
@@ -65,7 +113,7 @@ async function fetchText(path: string, revalidate: number): Promise<string> {
   const cached = readCache<string>(key);
   if (cached !== null) return cached;
 
-  let response: Response;
+  let response: Response | undefined;
   try {
     response = await fetch(url, {
       headers: {
@@ -78,21 +126,33 @@ async function fetchText(path: string, revalidate: number): Promise<string> {
       signal: AbortSignal.timeout(15_000),
       next: { revalidate },
     });
-  } catch (error) {
-    throw new UpstreamError('Gagal terhubung ke AniSail', {
-      url: url.href,
-    });
+  } catch {
+    // Some upstream edge networks reject Node's TLS fingerprint. The scraper
+    // attachment uses curl transport, so use the same transport as a fallback.
   }
-  if (!response.ok) {
-    throw new UpstreamError(`AniSail membalas HTTP ${response.status}`, {
-      status: response.status,
-      url: url.href,
-    });
+  if (response?.ok) {
+    const body = await response.text();
+    writeCache(key, body, revalidate);
+    return body;
   }
 
-  const body = await response.text();
-  writeCache(key, body, revalidate);
-  return body;
+  if (response && !response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    if (![403, 429].includes(response.status)) {
+      throw new UpstreamError(`AniSail membalas HTTP ${response.status}`, {
+        status: response.status,
+        url: url.href,
+      });
+    }
+  }
+
+  try {
+    const body = await curlText(url, base.origin);
+    writeCache(key, body, revalidate);
+    return body;
+  } catch {
+    throw new UpstreamError('Gagal terhubung ke AniSail', { url: url.href });
+  }
 }
 
 function decodeHtml(value: string): string {
