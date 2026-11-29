@@ -108,7 +108,7 @@ export const PROMOTORS: Promotor[] = [
     id: 'valkcarol',
     name: 'ValkCarol',
     handle: '@valkcarol_',
-    avatar: '/contributors/valkcarol.jpg',
+    avatar: '/contributors/valkcarol-credit.gif',
     bio: 'hanya Content Creator Kecil yaa~ Pangil aj Pinaa ♡',
     platform: 'tiktok',
     url: 'https://www.tiktok.com/@valkcarol_',
