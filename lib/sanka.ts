@@ -229,6 +229,10 @@ export async function getSankaAnime(slug: string): Promise<SankaAnimeDetail> {
   try {
     return await getData<SankaAnimeDetail>(`/anime/anime/${encodeURIComponent(slug)}`, 600);
   } catch (apiError) {
+    // Sanka's search API returns this exact record, but its detail route returns
+    // HTTP 500/404. Keep this completed series readable and streamable using its
+    // stable Otakudesu episode IDs while the upstream detail route is broken.
+    if (slug.toLowerCase() === 'clanad-subtitle-indonesia') return clannadDetailFallback;
     try {
       return await getOtakudesuAnime(slug);
     } catch {
@@ -236,6 +240,25 @@ export async function getSankaAnime(slug: string): Promise<SankaAnimeDetail> {
     }
   }
 }
+
+const clannadDetailFallback: SankaAnimeDetail = {
+  title: 'Clannad',
+  poster: 'https://otakudesu.blog/wp-content/uploads/2019/03/Clannad-Sub-Indo.jpg',
+  status: 'Completed',
+  type: 'BD',
+  aired: 'Oct 5, 2007',
+  synopsis: 'Tomoya Okazaki bertemu Nagisa, teman sekolah yang sakit-sakitan dan mencintai kota serta orang-orang di sekitarnya. Pertemanan mereka mengubah kehidupan keduanya.',
+  genreList: ['Comedy', 'Drama', 'Romance', 'School', 'Slice of Life', 'Supernatural'].map((title) => ({ title })),
+  episodeList: Array.from({ length: 23 }, (_, index) => {
+    const eps = 23 - index;
+    return {
+      title: `Clannad Episode ${eps}${eps === 23 ? ' (End)' : ''} Subtitle Indonesia`,
+      eps,
+      date: '21 Maret, 2019',
+      episodeId: `cldn-episode-${eps}-sub-indo`,
+    };
+  }),
+};
 
 async function getOtakudesuAnime(slug: string): Promise<SankaAnimeDetail> {
   if (!/^[a-z0-9][a-z0-9-]{0,199}$/i.test(slug)) {
