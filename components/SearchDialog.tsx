@@ -257,7 +257,7 @@ export function SearchDialog({ open, onClose, adult = false }: SearchDialogProps
                               <AnimeImage
                                 src={item.poster}
                                 alt={item.title}
-                                unoptimized={item.source === 'malz' || item.source === 'nekopoi'}
+                                unoptimized={item.source === 'malz' || item.source === 'anisail' || item.source === 'nekopoi'}
                                 sizes="40px"
                               />
                             </div>

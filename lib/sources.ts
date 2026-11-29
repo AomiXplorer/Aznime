@@ -615,7 +615,7 @@ export async function getMalzPopularRanking(
   ]);
   const source = trendingItems.length > 0 ? trendingItems : home.items?.length ? home.items : recentItems;
 
-  const score = (anime: MalzAnime) => Number(anime.rating) || 0;
+  const score = (anime: MalzAnime) => Number(anime.views) || 0;
 
   return {
     trending: malzRankingWithoutHidori(source, hidoriIndex, limit),
