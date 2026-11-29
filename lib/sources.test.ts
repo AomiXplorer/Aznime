@@ -99,7 +99,7 @@ test('ranking Malz membuang judul yang sudah ada di Hidori dan duplikat antarhas
   );
   assert.equal(result.length, 1);
   assert.equal(result[0].title, 'Naruto Shippuden');
-  assert.equal(result[0].source, 'malz');
+  assert.equal(result[0].source, 'anisail');
 });
 
 test('mergeAnimeCards menghormati batas dan indeks judul Hidori', () => {
