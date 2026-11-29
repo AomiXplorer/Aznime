@@ -226,13 +226,12 @@ export async function searchSanka(query: string, page = 1): Promise<SankaAnimeCa
 }
 
 export async function getSankaAnime(slug: string): Promise<SankaAnimeDetail> {
+  // This record is confirmed by Sanka search but its detail route repeatedly
+  // returns HTTP 500/404. Avoid waiting on that broken endpoint for a known ID.
+  if (slug.toLowerCase() === 'clanad-subtitle-indonesia') return clannadDetailFallback;
   try {
     return await getData<SankaAnimeDetail>(`/anime/anime/${encodeURIComponent(slug)}`, 600);
   } catch (apiError) {
-    // Sanka's search API returns this exact record, but its detail route returns
-    // HTTP 500/404. Keep this completed series readable and streamable using its
-    // stable Otakudesu episode IDs while the upstream detail route is broken.
-    if (slug.toLowerCase() === 'clanad-subtitle-indonesia') return clannadDetailFallback;
     try {
       return await getOtakudesuAnime(slug);
     } catch {
@@ -329,13 +328,10 @@ async function getOtakudesuAnime(slug: string): Promise<SankaAnimeDetail> {
 }
 
 export async function getSankaEpisode(slug: string): Promise<SankaEpisodeDetail> {
-  try {
-    return await getData<SankaEpisodeDetail>(`/anime/episode/${encodeURIComponent(slug)}`, 120);
-  } catch (apiError) {
-    const match = slug.toLowerCase().match(/^cldn-episode-(\d+)-sub-indo$/);
-    const embedId = match ? clannadYourUploadEmbeds[Number(match[1])] : null;
-    if (!embedId) throw apiError;
-    const episodeNumber = Number(match?.[1]);
+  const match = slug.toLowerCase().match(/^cldn-episode-(\d+)-sub-indo$/);
+  const embedId = match ? clannadYourUploadEmbeds[Number(match[1])] : null;
+  if (match && embedId) {
+    const episodeNumber = Number(match[1]);
     return {
       title: `Clannad Episode ${episodeNumber}${episodeNumber === 23 ? ' (End)' : ''} Subtitle Indonesia`,
       animeId: 'clanad-subtitle-indonesia',
@@ -349,6 +345,11 @@ export async function getSankaEpisode(slug: string): Promise<SankaEpisodeDetail>
         }],
       },
     };
+  }
+  try {
+    return await getData<SankaEpisodeDetail>(`/anime/episode/${encodeURIComponent(slug)}`, 120);
+  } catch (apiError) {
+    throw apiError;
   }
 }
 
