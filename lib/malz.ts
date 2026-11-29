@@ -473,10 +473,8 @@ export function malzToEpisodeSummary(
   episode: MalzEpisode,
   seriesTitle?: string | null
 ): EpisodeSummary {
-  const [animeSlug, episodeNumber] = episode.id.split('#');
-  const watchUrl = episode.sourceSlug
-    ? `${MALZ_BASE_URL}/anime/episode/${encodeURIComponent(episode.sourceSlug)}`
-    : `${MALZ_BASE_URL}/anime/anime/${encodeURIComponent(animeSlug || episode.id)}`;
+  const watchSlug = malzEpisodeSlug(episode.id, seriesTitle, episode.episode);
+  const watchUrl = `/watch/${encodeURIComponent(watchSlug)}`;
   return {
     number: episode.episode || null,
     title: episode.judul || `Episode ${episode.episode}`,

@@ -49,6 +49,7 @@ export interface SankaEpisodeDetail {
 
 const MEMORY_CACHE_MAX = 200;
 const cache = new Map<string, { expiresAt: number; value: unknown }>();
+const inFlight = new Map<string, Promise<string>>();
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -94,6 +95,24 @@ async function curlText(url: URL, expectedOrigin: string): Promise<string> {
 }
 
 async function fetchText(path: string, revalidate: number): Promise<string> {
+  const url = new URL(path, `${SANKA_API_BASE_URL}/`);
+  const key = `sanka:${url.href}`;
+  const cached = readCache<string>(key);
+  if (cached !== null) return cached;
+
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+
+  const request = fetchTextUncached(path, revalidate);
+  inFlight.set(key, request);
+  try {
+    return await request;
+  } finally {
+    if (inFlight.get(key) === request) inFlight.delete(key);
+  }
+}
+
+async function fetchTextUncached(path: string, revalidate: number): Promise<string> {
   const url = new URL(path, `${SANKA_API_BASE_URL}/`);
   const base = new URL(SANKA_API_BASE_URL);
   if (url.protocol !== 'https:' || url.origin !== base.origin) {

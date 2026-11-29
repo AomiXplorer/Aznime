@@ -136,6 +136,7 @@ test('malzToQuickItem dan malzToEpisodeSummary menjaga slug yang bisa dirutekan'
     gambar: '',
   }, anime.judul);
   assert.equal(episode.slug, 'sanka-ep-naruto-shippuuden-341-episode-500');
+  assert.equal(episode.url, '/watch/sanka-ep-naruto-shippuuden-341-episode-500');
   assert.equal(episode.number, '500');
 });
 

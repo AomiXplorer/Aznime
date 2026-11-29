@@ -607,19 +607,18 @@ export async function getMalzPopularRanking(
   limit = 5,
   hidoriIndex: Set<string> = new Set()
 ): Promise<MalzPopularRanking> {
-  const [trendingItems, recentItems, home] = await Promise.all([
-    getMalzTrending(50).catch(() => []),
-    getMalzRecent(50).catch(() => []),
-    getMalzHome(50).catch(() => ({ items: [] as MalzAnime[], ongoing: [] as MalzAnime[], completed: [] as MalzAnime[] })),
-  ]);
-  const ongoing = home.ongoing || recentItems;
+  const home = await getMalzHome(100).catch(() => ({
+    items: [] as MalzAnime[],
+    ongoing: [] as MalzAnime[],
+    completed: [] as MalzAnime[],
+  }));
+  const ongoing = home.ongoing || [];
   const completed = home.completed || [];
-  const source = trendingItems.length > 0 ? trendingItems : home.items?.length ? home.items : recentItems;
 
   return {
     trending: malzRankingWithoutHidori(ongoing, hidoriIndex, limit),
     favorite: malzRankingWithoutHidori(completed, hidoriIndex, limit),
-    mostViewed: malzRankingWithoutHidori(recentItems.length > 0 ? recentItems : source, hidoriIndex, limit),
+    mostViewed: malzRankingWithoutHidori(ongoing, hidoriIndex, limit),
   };
 }
 
