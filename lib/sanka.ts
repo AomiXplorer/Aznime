@@ -43,7 +43,7 @@ export interface SankaEpisodeDetail {
   server?: {
     qualities?: Array<{
       title?: string;
-      serverList?: Array<{ title?: string; serverId?: string }>;
+      serverList?: Array<{ title?: string; serverId?: string; embed?: string }>;
     }>;
   };
 }
@@ -329,8 +329,37 @@ async function getOtakudesuAnime(slug: string): Promise<SankaAnimeDetail> {
 }
 
 export async function getSankaEpisode(slug: string): Promise<SankaEpisodeDetail> {
-  return getData<SankaEpisodeDetail>(`/anime/episode/${encodeURIComponent(slug)}`, 120);
+  try {
+    return await getData<SankaEpisodeDetail>(`/anime/episode/${encodeURIComponent(slug)}`, 120);
+  } catch (apiError) {
+    const match = slug.toLowerCase().match(/^cldn-episode-(\d+)-sub-indo$/);
+    const embedId = match ? clannadYourUploadEmbeds[Number(match[1])] : null;
+    if (!embedId) throw apiError;
+    const episodeNumber = Number(match?.[1]);
+    return {
+      title: `Clannad Episode ${episodeNumber}${episodeNumber === 23 ? ' (End)' : ''} Subtitle Indonesia`,
+      animeId: 'clanad-subtitle-indonesia',
+      server: {
+        qualities: [{
+          title: '720p',
+          serverList: [{
+            title: 'yourupload',
+            embed: `https://desudrive.com/stream/yuplod.php?id=${embedId}`,
+          }],
+        }],
+      },
+    };
+  }
 }
+
+const clannadYourUploadEmbeds: Record<number, string> = {
+  1: 'p3c47A742187', 2: '5lx1m0g7kGa8', 3: '8W4Vd4pTgd5e', 4: 'DSJNJu6fcVAQ',
+  5: 'kdoLkIDRObxY', 6: '68y2X7X51PX8', 7: 'An6PY3h5QT5Y', 8: '1e0Sh5OMVmDF',
+  9: '88r57VA5Spg1', 10: 'O1doyU0G3CwK', 11: '6C2R20Cx241B', 12: '3bHs3gKg5A3U',
+  13: '775Qf1pmNptg', 14: 'XSWY8i48seb5', 15: '84jVFyPQ7o8x', 16: 'mN0IO05Kb2te',
+  17: '12kAbyr70oJE', 18: 'eb8Eq60kmsWL', 19: 'wrapkLNFV7S6', 20: '4V0S4378T1Ve',
+  21: 'YhglGQ1UJTDo', 22: '7b6X6S42608a', 23: '7J1DgEqBG32U',
+};
 
 export async function getSankaServer(serverId: string): Promise<string> {
   const data = await getData<{ url?: string }>(`/anime/server/${encodeURIComponent(serverId)}`, 120);

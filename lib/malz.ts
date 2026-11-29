@@ -703,13 +703,13 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
       quality: quality.title || '',
       priority: /filedon/i.test(server.title || '') ? 0 : /blogspot|blogger/i.test(server.title || '') ? 1 : /yourupload/i.test(server.title || '') ? 2 : 3,
     })))
-    .filter((server) => server.serverId)
+    .filter((server) => server.serverId || server.embed)
     .sort((a, b) => a.priority - b.priority || qualityWeight(b.quality) - qualityWeight(a.quality));
 
   const servers: MalzServer[] = [];
   for (const candidate of candidates.slice(0, 3)) {
     if (!/filedon|blogspot|blogger|yourupload/i.test(candidate.title || '')) continue;
-    const link = (await getSankaServer(candidate.serverId!).catch(() => ''))
+    const link = (candidate.embed || (await getSankaServer(candidate.serverId || '').catch(() => '')))
       .replace(/&#0*38;|&amp;/gi, '&');
     let host = '';
     try {
@@ -727,7 +727,7 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
       continue;
     }
     servers.push({
-      id: candidate.serverId!,
+      id: candidate.serverId || candidate.embed || 'sanka-embed',
       nama: candidate.title?.trim() || 'Embed',
       tipe: 'embed',
       kualitas: candidate.quality || 'Embed',
