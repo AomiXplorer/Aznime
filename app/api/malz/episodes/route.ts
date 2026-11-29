@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   if (limited) return limited;
 
   const { searchParams } = req.nextUrl;
-  /* Panjang dan rentang dibatasi: nilai ini ikut menyusun URL arsip Malz dan
+  /* Panjang dan bentuk slug dibatasi: nilainya ikut menyusun URL arsip Malz dan
      menjadi kunci cache, jadi tidak boleh bisa dipanjangkan atau diperbesar
      sembarang orang. */
   const id = (searchParams.get('id') || '').trim().slice(0, 200);
@@ -19,9 +19,9 @@ export async function GET(req: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: 'Parameter id wajib diisi' }, { status: 400 });
   }
-  /* Id arsip selalu numerik; nilai lain tidak akan pernah punya episode, jadi
-     dijawab 400 di sini alih-alih diteruskan dan berakhir 502. */
-  if (!/^\d{1,12}$/.test(id)) {
+  /* API baru memakai slug stabil seperti naruto-shippuden-4745. Batasi bentuk
+     karakter supaya parameter tidak bisa mengubah URL tujuan request. */
+  if (!/^[a-z0-9][a-z0-9-]{0,199}$/i.test(id)) {
     return NextResponse.json({ error: 'Parameter id tidak valid' }, { status: 400 });
   }
 

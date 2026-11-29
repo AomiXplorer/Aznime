@@ -7,12 +7,14 @@ import {
   looseTitleKey,
   mergeAnimeCards,
   mergeQuickSearchResults,
+  malzRankingWithoutHidori,
   normalizeTitle,
   titleMatchKeys,
   toMalzPoolPage,
   toVirtualMalzPage,
 } from './sources';
 import type { AnimeCardItem, QuickSearchItem } from './scraper/types';
+import type { MalzAnime } from './malz';
 
 function card(partial: Partial<AnimeCardItem> & { title: string }): AnimeCardItem {
   return {
@@ -30,6 +32,14 @@ function card(partial: Partial<AnimeCardItem> & { title: string }): AnimeCardIte
     isHot: false,
     source: 'hidori',
     ...partial,
+  };
+}
+
+function malzAnime(id: string, judul: string): MalzAnime {
+  return {
+    id, judul, sinonim: '', sinopsis: '', poster: '', cover: '', tipe: 'TV', tahun: '',
+    hari: '', status: 'FINISHED', genre: '', rating: '', views: '', favorit: '', studio: '',
+    tayang: '', selesai: '',
   };
 }
 
@@ -74,6 +84,22 @@ test('mergeAnimeCards membuang judul Malz yang sudah ada di Hidori', () => {
       'Naruto: Shippuuden',
     ]
   );
+});
+
+test('ranking Malz membuang judul yang sudah ada di Hidori dan duplikat antarhasil', () => {
+  const index = new Set(titleMatchKeys({ title: 'One Piece' }));
+  const result = malzRankingWithoutHidori(
+    [
+      malzAnime('one-piece-426', 'One Piece'),
+      malzAnime('naruto-shippuden-4745', 'Naruto Shippuden'),
+      malzAnime('naruto-shippuden-remaster-9012', 'Naruto Shippuden'),
+    ],
+    index,
+    5
+  );
+  assert.equal(result.length, 1);
+  assert.equal(result[0].title, 'Naruto Shippuden');
+  assert.equal(result[0].source, 'malz');
 });
 
 test('mergeAnimeCards menghormati batas dan indeks judul Hidori', () => {

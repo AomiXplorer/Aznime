@@ -17,14 +17,14 @@ type PeriodKey = 'trending' | 'favorite' | 'mostViewed';
 
 const PERIODS: Array<{ key: PeriodKey; label: string }> = [
   { key: 'trending', label: 'Trending' },
-  { key: 'favorite', label: 'Terfavorit' },
-  { key: 'mostViewed', label: 'Paling ditonton' },
+  { key: 'favorite', label: 'Rating tertinggi' },
+  { key: 'mostViewed', label: 'Terbaru' },
 ];
 
 const CHAMPION_TAG: Record<PeriodKey, string> = {
-  trending: 'Paling hangat',
-  favorite: 'Paling difavoritkan',
-  mostViewed: 'Paling banyak ditonton',
+  trending: 'Paling trending',
+  favorite: 'Rating tertinggi',
+  mostViewed: 'Terbaru di Malz',
 };
 
 function itemHref(item: PopularAnimeItem): string {

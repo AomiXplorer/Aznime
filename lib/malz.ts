@@ -9,19 +9,21 @@ import { isBlockedPosterHost, posterUrlWithTitleFallback } from './posters';
 import { kvGet, kvSet } from './auth/redis';
 
 export const MALZ_BASE_URL = (
-  process.env.MALZ_API_BASE_URL || 'https://malz-official.com/api/v2'
+  process.env.MALZ_API_BASE_URL || 'https://malz-official.com/api'
 ).replace(/\/+$/, '');
 
 export const MALZ_PROVIDER_LABEL = 'Arsip Malz';
 
 /** Slug anime/eps Malz diberi awalan supaya satu rute bisa melayani dua sumber. */
-export const MALZ_ANIME_SLUG_PATTERN = /^malz-(\d+)$/;
-export const MALZ_EPISODE_SLUG_PATTERN = /^malz-ep-(\d+)$/;
+export const MALZ_ANIME_SLUG_PATTERN = /^malz-(?!ep-)([a-z0-9][a-z0-9-]*)$/i;
+export const MALZ_EPISODE_SLUG_PATTERN = /^malz-ep-(.+)-episode-(\d+(?:\.\d+)?)$/i;
 export const MALZ_READABLE_EPISODE_SLUG_PATTERN = /^(.+)-episode-(\d+(?:\.\d+)?)$/i;
 
 export function malzAnimeSlug(id: string, title?: string | null): string {
+  const sourceSlug = id.trim().toLowerCase();
+  if (/^[a-z0-9][a-z0-9-]*-\d+$/.test(sourceSlug)) return `malz-${sourceSlug}`;
   const titleSlug = title ? slugifyMalzTitle(title) : '';
-  return titleSlug || `malz-${id.trim()}`;
+  return `malz-${sourceSlug || titleSlug}`;
 }
 
 export function slugifyMalzTitle(value: string): string {
@@ -43,12 +45,15 @@ export function malzEpisodeSlug(
   seriesTitle?: string | null,
   episodeNumber?: string | null
 ): string {
-  const titleSlug = seriesTitle ? slugifyMalzTitle(seriesTitle) : '';
   const number = (episodeNumber || '').trim();
-  if (titleSlug && /^\d+(?:\.\d+)?$/.test(number)) {
-    return `${titleSlug}-episode-${number}`;
+  const [sourceSlug] = id.split('#');
+  if (/^[a-z0-9][a-z0-9-]*-\d+$/i.test(sourceSlug) && /^\d+(?:\.\d+)?$/.test(number)) {
+    return `malz-ep-${sourceSlug}-episode-${number}`;
   }
-  return `malz-ep-${id.trim()}`;
+  const titleSlug = seriesTitle ? slugifyMalzTitle(seriesTitle) : '';
+  return titleSlug && /^\d+(?:\.\d+)?$/.test(number)
+    ? `malz-ep-${titleSlug}-episode-${number}`
+    : `malz-ep-${id.trim()}`;
 }
 
 export function malzAnimeIdFromSlug(slug: string): string | null {
@@ -123,8 +128,9 @@ export async function resolveMalzAnimeId(slug: string): Promise<string | null> {
 }
 
 export function malzEpisodeIdFromSlug(slug: string): string | null {
-  const match = decodeURIComponent(slug).match(MALZ_EPISODE_SLUG_PATTERN);
-  return match ? match[1] : null;
+  const decoded = decodeURIComponent(slug);
+  const match = decoded.match(MALZ_EPISODE_SLUG_PATTERN);
+  return match ? `${match[1]}#${match[2]}` : null;
 }
 
 export function malzReadableEpisodeFromSlug(
@@ -230,6 +236,36 @@ export interface MalzEpisode {
   gambar: string;
 }
 
+export interface MalzApiAnime {
+  id: string | number;
+  seriesId?: string | number;
+  title: string;
+  slug: string;
+  description?: string;
+  poster?: string;
+  releaseDate?: string;
+  status?: string;
+  type?: string;
+  score?: string | number;
+  totalEpisodes?: number;
+  genres?: string[];
+  studio?: string;
+  season?: string | number;
+}
+
+interface MalzApiEpisode {
+  number: string | number;
+  title?: string;
+  releaseDate?: string;
+}
+
+interface MalzApiSource {
+  source?: string;
+  type?: string;
+  url?: string;
+  proxy_url_abs?: string;
+}
+
 export interface MalzServer {
   id: string;
   nama: string;
@@ -239,6 +275,7 @@ export interface MalzServer {
   link: string;
   host: string;
   perlu_browser: boolean;
+  format?: string;
 }
 
 export interface MalzGenre {
@@ -252,6 +289,7 @@ export interface MalzDetailPayload {
   genre: MalzGenre[];
   episode_terakhir: MalzEpisode | null;
   season: MalzAnime[];
+  episodes: MalzEpisode[];
 }
 
 export interface MalzEpisodePage {
@@ -267,7 +305,11 @@ export interface MalzStreamPayload {
 }
 
 interface MalzEnvelope {
-  status?: boolean | string;
+  ok?: boolean;
+  action?: string;
+  page?: number;
+  total?: number;
+  total_pages?: number;
   error?: boolean | string;
   message?: string;
   items?: MalzAnime[];
@@ -277,6 +319,58 @@ interface MalzEnvelope {
   acak?: MalzAnime[];
   tunggu?: MalzAnime[];
   slider?: MalzAnime[];
+  detail?: MalzApiAnime;
+  episodes?: MalzApiEpisode[];
+  total_episodes?: number;
+}
+
+interface MalzApiEnvelope {
+  ok?: boolean;
+  action?: string;
+  message?: string;
+  items?: MalzApiAnime[];
+  detail?: MalzApiAnime;
+  episodes?: MalzApiEpisode[];
+  total_episodes?: number;
+}
+
+export function fromMalzApiAnime(item: MalzApiAnime): MalzAnime {
+  const title = String(item.title || '').trim();
+  const slug = String(item.slug || '').trim();
+  if (!title || !slug) throw new UpstreamError('Data anime Malz tidak memiliki judul atau slug', { status: 502 });
+  const releaseDate = String(item.releaseDate || '');
+  return {
+    id: slug,
+    judul: title,
+    sinonim: '',
+    sinopsis: String(item.description || ''),
+    poster: String(item.poster || ''),
+    cover: String(item.poster || ''),
+    tipe: String(item.type || ''),
+    tahun: String(item.season || releaseDate.slice(0, 4) || ''),
+    hari: '',
+    status: String(item.status || ''),
+    genre: Array.isArray(item.genres) ? item.genres.join(',') : '',
+    rating: item.score == null ? '' : String(item.score),
+    views: '',
+    favorit: '',
+    studio: String(item.studio || ''),
+    tayang: releaseDate,
+    selesai: '',
+  };
+}
+
+function fromMalzApiEpisode(item: MalzApiEpisode, animeId: string): MalzEpisode {
+  const number = String(item.number ?? '').trim();
+  return {
+    id: `${animeId}#${number}`,
+    episode: number,
+    judul: String(item.title || (number ? `Episode ${number}` : 'Episode')),
+    views: '',
+    id_anime: animeId,
+    tanggal: String(item.releaseDate || ''),
+    gambar: '',
+  };
 }
 
 const MEMORY_CACHE_MAX = 200;
@@ -331,6 +425,12 @@ async function malzFetch<T>(path: string, revalidate: number): Promise<T> {
   }
 
   const envelope = json as MalzEnvelope;
+  if (envelope && typeof envelope === 'object' && envelope.ok === false) {
+    throw new UpstreamError(envelope.message || 'API Malz menolak permintaan', {
+      status: 502,
+      url,
+    });
+  }
   if (envelope && typeof envelope === 'object' && (envelope.error === true || envelope.error === 'True')) {
     throw new UpstreamError(envelope.message || 'Arsip Malz menolak permintaan', {
       status: 502,
@@ -364,6 +464,11 @@ export function normalizeMalzAsset(url: string | null | undefined): string | nul
 export function malzImageUrl(url: string | null | undefined): string | null {
   const normalized = normalizeMalzAsset(url);
   if (!normalized) return null;
+  try {
+    if (new URL(normalized).hostname.toLowerCase() === 'img.anikai.org') return normalized;
+  } catch {
+    return null;
+  }
   return `/api/img?u=${encodeURIComponent(normalized)}`;
 }
 
@@ -377,8 +482,10 @@ export function splitMalzList(raw: string | null | undefined): string[] {
 
 const STATUS_LABEL: Record<string, string> = {
   ONGOING: 'Ongoing',
+  RELEASING: 'Ongoing',
   FINISHED: 'Completed',
   WAITING: 'Upcoming',
+  NOT_YET_RELEASED: 'Upcoming',
   UNKNOWN: 'Unknown',
 };
 
@@ -460,12 +567,17 @@ export function malzToEpisodeSummary(
   episode: MalzEpisode,
   seriesTitle?: string | null
 ): EpisodeSummary {
+  const [animeSlug, episodeNumber] = episode.id.split('#');
+  const watchUrl =
+    animeSlug && episodeNumber
+      ? `${MALZ_BASE_URL}/watch/${encodeURIComponent(animeSlug)}?ep=${encodeURIComponent(episodeNumber)}&aud=sub`
+      : `${MALZ_BASE_URL}/watch/${encodeURIComponent(animeSlug || episode.id)}?ep=${encodeURIComponent(episode.episode)}&aud=sub`;
   return {
     number: episode.episode || null,
     title: episode.judul || `Episode ${episode.episode}`,
     date: episode.tanggal || null,
     slug: malzEpisodeSlug(episode.id, seriesTitle, episode.episode),
-    url: `${MALZ_BASE_URL}/stream/${episode.id}`,
+    url: watchUrl,
   };
 }
 
@@ -490,9 +602,15 @@ export function proxiedVideoUrl(url: string): string {
 }
 
 export function proxiedVideoMirrors(mirrors: MirrorServer[]): MirrorServer[] {
-  return mirrors.map((mirror) =>
-    mirror.type === 'video' && mirror.url ? { ...mirror, url: proxiedVideoUrl(mirror.url) } : mirror
-  );
+  return mirrors.map((mirror) => {
+    if (mirror.type !== 'video' || !mirror.url) return mirror;
+    try {
+      if (new URL(mirror.url).hostname.toLowerCase() === 'malz-official.com') return mirror;
+    } catch {
+      return mirror;
+    }
+    return { ...mirror, url: proxiedVideoUrl(mirror.url) };
+  });
 }
 
 export function malzServersToMirrors(servers: MalzServer[]): MirrorServer[] {
@@ -501,10 +619,18 @@ export function malzServersToMirrors(servers: MalzServer[]): MirrorServer[] {
     .map((server) => {
       const label = [server.nama, server.kualitas].filter(Boolean).join(' ').trim();
       const isDirect = server.tipe === 'direct';
+      let sourceUrl = server.link;
+      try {
+        const parsed = new URL(server.link);
+        sourceUrl = parsed.searchParams.get('url') || parsed.href;
+      } catch {
+        // URLs are validated by the API response mapping before reaching here.
+      }
+      const isHls = server.format === 'hls' || /\.m3u8(?:$|\?)/i.test(sourceUrl);
       const mirror: MirrorServer = {
         name: label || (isDirect ? 'Direct' : 'Embed'),
         available: true,
-        type: isDirect ? (/\.m3u8(\?|$)/i.test(server.link) ? 'hls' : 'video') : 'iframe',
+        type: isDirect ? (isHls ? 'hls' : 'video') : 'iframe',
         url: server.link,
       };
       return { mirror, quality: qualityWeight(server.kualitas), direct: isDirect };
@@ -518,18 +644,34 @@ export function malzServersToMirrors(servers: MalzServer[]): MirrorServer[] {
   return usable.map((entry) => entry.mirror);
 }
 
+function safeLimit(limit: number): number {
+  return Math.max(1, Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : 20)));
+}
+
+function normalizeMalzList(data: MalzApiEnvelope): MalzAnime[] {
+  return (data.items || []).flatMap((item) => {
+    try {
+      return [fromMalzApiAnime(item)];
+    } catch {
+      return [];
+    }
+  });
+}
+
 export async function getMalzHome(limit = 24): Promise<MalzEnvelope> {
-  return malzFetch<MalzEnvelope>(`/?limit=${limit}`, 600);
+  const data = await malzFetch<MalzApiEnvelope>(`/home?limit=${safeLimit(limit)}`, 600);
+  const items = normalizeMalzList(data);
+  return { ...data, items, populer: items, hangat: items, baru: items };
 }
 
 export async function getMalzRecent(limit = 60): Promise<MalzAnime[]> {
-  const data = await malzFetch<MalzEnvelope>(`/recent?limit=${limit}`, 600);
-  return data.items || [];
+  const data = await malzFetch<MalzApiEnvelope>(`/recent?limit=${safeLimit(limit)}`, 600);
+  return normalizeMalzList(data);
 }
 
 export async function getMalzTrending(limit = 60): Promise<MalzAnime[]> {
-  const data = await malzFetch<MalzEnvelope>(`/trending?limit=${limit}`, 600);
-  return data.items || [];
+  const data = await malzFetch<MalzApiEnvelope>(`/trending?limit=${safeLimit(limit)}`, 600);
+  return normalizeMalzList(data);
 }
 
 export async function getMalzSearch(
@@ -540,31 +682,45 @@ export async function getMalzSearch(
   const trimmed = query.trim();
   if (!trimmed) return [];
   const safePage = Math.max(0, Math.trunc(page) || 0);
-  const params = new URLSearchParams({ q: trimmed, page: String(safePage), sort });
-  const data = await malzFetch<MalzEnvelope>(`/search?${params.toString()}`, 300);
-  return data.items || [];
+  const params = new URLSearchParams();
+  params.set('', trimmed);
+  params.set('page', String(Math.min(500, safePage + 1)));
+  params.set('limit', '50');
+  params.set('sort', sort);
+  const data = await malzFetch<MalzApiEnvelope>(`/search?${params.toString()}`, 300);
+  return normalizeMalzList(data);
 }
 
 export async function getMalzDetail(id: string): Promise<MalzDetailPayload> {
   const clean = id.trim();
-  if (!clean) throw new UpstreamError('ID anime Malz kosong', { status: 400 });
-  const data = await malzFetch<MalzDetailPayload>(`/detail/${encodeURIComponent(clean)}`, 900);
-  if (!data || !data.anime) {
+  if (!clean || clean.length > 200) throw new UpstreamError('Slug anime Malz tidak valid', { status: 400 });
+  const slug = clean.toLowerCase();
+  const data = await malzFetch<MalzApiEnvelope>(`/detail/${encodeURIComponent(slug)}`, 900);
+  if (!data?.detail?.slug) {
     throw new UpstreamError('Anime tidak ditemukan di arsip Malz', { status: 404 });
   }
-  return data;
+  const anime = fromMalzApiAnime(data.detail);
+  const episodes = (data.episodes || [])
+    .map((episode) => fromMalzApiEpisode(episode, anime.id))
+    .sort((a, b) => (Number(b.episode) || 0) - (Number(a.episode) || 0));
+  const genre = (data.detail.genres || []).map((name) => ({ id: name, nama: name, grup: 'genre' }));
+  return {
+    anime,
+    genre,
+    episode_terakhir: episodes[0] || null,
+    season: [],
+    episodes,
+  };
 }
 
 export async function getMalzEpisodes(id: string, page = 0): Promise<MalzEpisodePage> {
   const clean = id.trim();
   if (!clean) throw new UpstreamError('ID anime Malz kosong', { status: 400 });
   const safePage = Math.max(0, Math.trunc(page) || 0);
-  const data = await malzFetch<{ items?: MalzEpisode[]; per_halaman?: string }>(
-    `/episodes/${encodeURIComponent(clean)}?page=${safePage}`,
-    900
-  );
-  const perHalaman = Number(data.per_halaman) || 30;
-  return { items: data.items || [], perHalaman };
+  const detail = await getMalzDetail(clean);
+  const perHalaman = 30;
+  const start = safePage * perHalaman;
+  return { items: detail.episodes.slice(start, start + perHalaman), perHalaman };
 }
 
 export async function getMalzMinimumEpisode(
@@ -573,56 +729,8 @@ export async function getMalzMinimumEpisode(
   perPage: number
 ): Promise<number | null> {
   if (!Number.isFinite(highestEpisode) || highestEpisode <= 0 || perPage <= 0) return null;
-
-  const expectedLastPage = Math.max(0, Math.ceil(highestEpisode / perPage) - 1);
-  let low = 0;
-  let high = expectedLastPage;
-  let lastPage = 0;
-
-  if (expectedLastPage > 0) {
-    const expectedPage = await getMalzEpisodes(id, expectedLastPage);
-    if (expectedPage.items.length > 0) {
-      lastPage = expectedLastPage;
-      if (expectedPage.items.length >= perPage) {
-        low = expectedLastPage;
-        high = Math.max(expectedLastPage + 1, expectedLastPage * 2);
-        let upperPage = await getMalzEpisodes(id, high);
-        while (upperPage.items.length >= perPage && high < 100_000) {
-          low = high;
-          high *= 2;
-          upperPage = await getMalzEpisodes(id, high);
-        }
-        if (upperPage.items.length > 0) lastPage = high;
-        else {
-          while (low + 1 < high) {
-            const middle = Math.floor((low + high) / 2);
-            const middlePage = await getMalzEpisodes(id, middle);
-            if (middlePage.items.length > 0) {
-              low = middle;
-              lastPage = middle;
-            } else {
-              high = middle;
-            }
-          }
-        }
-      }
-    } else {
-      high = expectedLastPage;
-      while (low + 1 < high) {
-        const middle = Math.floor((low + high) / 2);
-        const middlePage = await getMalzEpisodes(id, middle);
-        if (middlePage.items.length > 0) {
-          low = middle;
-          lastPage = middle;
-        } else {
-          high = middle;
-        }
-      }
-    }
-  }
-
-  const last = await getMalzEpisodes(id, lastPage);
-  const numbers = last.items
+  const detail = await getMalzDetail(id);
+  const numbers = detail.episodes
     .map((episode) => Number(episode.episode))
     .filter((number) => Number.isFinite(number) && number > 0);
   return numbers.length > 0 ? Math.min(...numbers) : null;
@@ -631,17 +739,62 @@ export async function getMalzMinimumEpisode(
 export async function getMalzStream(episodeId: string): Promise<MalzStreamPayload> {
   const clean = episodeId.trim();
   if (!clean) throw new UpstreamError('ID episode Malz kosong', { status: 400 });
+  const separator = clean.lastIndexOf('#');
+  const slug = separator > 0 ? clean.slice(0, separator) : '';
+  const number = separator > 0 ? clean.slice(separator + 1) : '';
+  if (!/^[a-z0-9][a-z0-9-]*-\d+$/i.test(slug) || !/^\d+(?:\.\d+)?$/.test(number)) {
+    throw new UpstreamError('ID episode Malz tidak valid', { status: 400 });
+  }
+  const params = new URLSearchParams({ ep: number, aud: 'sub' });
   const data = await malzFetch<{
-    episode?: MalzEpisode | null;
-    berikutnya?: MalzEpisode | null;
-    servers?: MalzServer[];
-    video_tersedia?: boolean;
-  }>(`/stream/${encodeURIComponent(clean)}`, 600);
-
+    ok?: boolean;
+    slug?: string;
+    episode?: number | string;
+    title?: string;
+    next?: number | string | null;
+    sources?: MalzApiSource[];
+    videoAvailable?: boolean;
+  }>(`/watch/${encodeURIComponent(slug)}?${params.toString()}`, 300);
+  const activeSlug = data.slug || slug;
+  const activeNumber = String(data.episode ?? number);
+  const episode: MalzEpisode = {
+    id: `${activeSlug}#${activeNumber}`,
+    episode: activeNumber,
+    judul: String(data.title || `Episode ${activeNumber}`),
+    views: '',
+    id_anime: activeSlug,
+    tanggal: '',
+    gambar: '',
+  };
+  const nextNumber = data.next == null ? '' : String(data.next);
+  const berikutnya = nextNumber
+    ? fromMalzApiEpisode({ number: nextNumber }, activeSlug)
+    : null;
+  const servers: MalzServer[] = (data.sources || []).flatMap((source, index) => {
+    const link = String(source.proxy_url_abs || source.url || '').trim();
+    if (!link) return [];
+    let host = '';
+    try {
+      host = new URL(link).hostname;
+    } catch {
+      return [];
+    }
+    return [{
+      id: `${source.source || 'source'}-${index}`,
+      nama: String(source.source || 'Auto'),
+      tipe: source.type === 'iframe' ? 'embed' : 'direct',
+      kualitas: String(source.type || 'hls').toUpperCase(),
+      ukuran_mb: null,
+      link,
+      host,
+      perlu_browser: false,
+      format: String(source.type || 'hls').toLowerCase(),
+    }];
+  });
   return {
-    episode: data.episode || null,
-    berikutnya: data.berikutnya || null,
-    servers: data.servers || [],
-    videoTersedia: Boolean(data.video_tersedia),
+    episode,
+    berikutnya,
+    servers,
+    videoTersedia: Boolean(data.videoAvailable || servers.length > 0),
   };
 }

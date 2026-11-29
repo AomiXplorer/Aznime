@@ -71,7 +71,7 @@ export default async function HomePage() {
     getFilmFeedSafe(14),
   ]);
 
-  const popular = await getMalzPopularRanking(5).catch(() => ({
+  const popular = await getMalzPopularRanking(5, hidoriIndex).catch(() => ({
     trending: [],
     favorite: [],
     mostViewed: [],

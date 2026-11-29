@@ -13,12 +13,13 @@ import {
   malzImageUrl,
   malzToQuickItem,
   normalizeMalzAsset,
+  fromMalzApiAnime,
   type MalzAnime,
   type MalzServer,
 } from './malz';
 
 const anime: MalzAnime = {
-  id: '341',
+  id: 'naruto-shippuuden-341',
   judul: 'Naruto: Shippuuden',
   sinonim: 'Naruto: Shippuden, NARUTO-ナルト- 疾風伝',
   sinopsis: 'Kisah Naruto Uzumaki.',
@@ -38,9 +39,13 @@ const anime: MalzAnime = {
 };
 
 test('slug Malz dipetakan bolak-balik dan tidak menabrak slug Hidori', () => {
+  assert.equal(malzAnimeIdFromSlug('malz-naruto-shippuuden-341'), 'naruto-shippuuden-341');
   assert.equal(malzAnimeIdFromSlug('malz-341'), '341');
   assert.equal(malzAnimeIdFromSlug('naruto-shippuuden-subtitle-indonesia'), null);
-  assert.equal(malzEpisodeIdFromSlug('malz-ep-4988'), '4988');
+  assert.equal(
+    malzEpisodeIdFromSlug('malz-ep-naruto-shippuuden-341-episode-500'),
+    'naruto-shippuuden-341#500'
+  );
   assert.equal(malzEpisodeIdFromSlug('malz-341'), null);
 });
 
@@ -55,7 +60,7 @@ test('normalizeMalzAsset merapikan garis miring ganda pada poster', () => {
 
 test('malzToCard memetakan field API ke kartu katalog', () => {
   const card = malzToCard(anime);
-  assert.equal(card.slug, 'naruto-shippuuden');
+  assert.equal(card.slug, 'malz-naruto-shippuuden-341');
   assert.equal(card.source, 'malz');
   assert.equal(card.kind, 'anime');
   assert.equal(card.type, 'TV');
@@ -75,6 +80,31 @@ test('malzToCard memetakan field API ke kartu katalog', () => {
   assert.deepEqual(card.altTitles, ['Naruto: Shippuden', 'NARUTO-ナルト- 疾風伝']);
 });
 
+test('respons API baru Malz dipetakan ke kartu dengan slug sumber yang unik', () => {
+  const mapped = fromMalzApiAnime({
+    id: 4745,
+    seriesId: 4745,
+    title: 'Naruto Shippuden',
+    slug: 'naruto-shippuden-4745',
+    description: 'Cerita Naruto.',
+    poster: 'https://img.anikai.org/poster/naruto.webp',
+    releaseDate: '2007-02-15',
+    status: 'FINISHED',
+    type: 'TV',
+    score: 8.3,
+    totalEpisodes: 500,
+    genres: ['Action', 'Adventure'],
+    studio: 'Pierrot',
+    season: '2007',
+  });
+  const card = malzToCard(mapped);
+  assert.equal(mapped.id, 'naruto-shippuden-4745');
+  assert.equal(card.slug, 'malz-naruto-shippuden-4745');
+  assert.equal(card.poster, 'https://img.anikai.org/poster/naruto.webp');
+  assert.deepEqual(card.genres, ['Action', 'Adventure']);
+  assert.equal(card.status, 'Completed');
+});
+
 test('malzSinonimList membuang judul utama dari daftar sinonim', () => {
   assert.deepEqual(malzSinonimList({ judul: 'Black Clover', sinonim: 'Black Clover, BC' }), ['BC']);
   assert.deepEqual(malzSinonimList({ judul: 'Black Clover', sinonim: '' }), []);
@@ -82,6 +112,7 @@ test('malzSinonimList membuang judul utama dari daftar sinonim', () => {
 
 test('label status dan tipe memakai bahasa yang dipakai katalog Hidori', () => {
   assert.equal(malzStatusLabel('ONGOING'), 'Ongoing');
+  assert.equal(malzStatusLabel('RELEASING'), 'Ongoing');
   assert.equal(malzStatusLabel('FINISHED'), 'Completed');
   assert.equal(malzStatusLabel('WAITING'), 'Upcoming');
   assert.equal(malzStatusLabel('UNKNOWN'), 'Unknown');
@@ -89,19 +120,19 @@ test('label status dan tipe memakai bahasa yang dipakai katalog Hidori', () => {
 
 test('malzToQuickItem dan malzToEpisodeSummary menjaga slug yang bisa dirutekan', () => {
   const quick = malzToQuickItem(anime);
-  assert.equal(quick.slug, 'naruto-shippuuden');
+  assert.equal(quick.slug, 'malz-naruto-shippuuden-341');
   assert.equal(quick.source, 'malz');
 
   const episode = malzToEpisodeSummary({
-    id: '4988',
+    id: 'naruto-shippuuden-341#500',
     episode: '500',
     judul: 'Episode 500',
     views: '53990',
-    id_anime: '341',
+    id_anime: 'naruto-shippuuden-341',
     tanggal: '2 Aug 2019',
     gambar: '',
-  });
-  assert.equal(episode.slug, 'malz-ep-4988');
+  }, anime.judul);
+  assert.equal(episode.slug, 'malz-ep-naruto-shippuuden-341-episode-500');
   assert.equal(episode.number, '500');
 });
 
@@ -139,8 +170,8 @@ test('malzImageUrl mengarahkan poster lewat proxy gambar', () => {
 });
 
 
-test('slug episode Malz memakai nama anime tanpa kata malz', () => {
-  assert.equal(malzEpisodeSlug('49385', 'Black Clover', '136'), 'black-clover-episode-136');
+test('slug episode Malz tetap diberi awalan sumber agar tidak bertabrakan dengan Hidori', () => {
+  assert.equal(malzEpisodeSlug('black-clover-49385#136', 'Black Clover', '136'), 'malz-ep-black-clover-49385-episode-136');
   assert.equal(malzEpisodeSlug('49385'), 'malz-ep-49385');
   assert.deepEqual(malzReadableEpisodeFromSlug('black-clover-episode-136'), {
     titleSlug: 'black-clover',
