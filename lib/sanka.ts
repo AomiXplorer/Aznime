@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import * as cheerio from 'cheerio';
 import { UpstreamError } from './scraper/utils';
 
 const execFileAsync = promisify(execFile);
@@ -71,13 +72,17 @@ function writeCache(key: string, value: unknown, ttlSeconds: number): void {
   cache.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
 }
 
-async function curlText(url: URL, expectedOrigin: string): Promise<string> {
+async function curlText(
+  url: URL,
+  expectedOrigin: string,
+  accept = 'application/json'
+): Promise<string> {
   const { stdout } = await execFileAsync(
     'curl',
     [
       '--silent', '--show-error', '--location', '--max-time', '18', '--connect-timeout', '8',
       '--max-filesize', '2097152', '--proto', '=https', '--proto-redir', '=https',
-      '--user-agent', USER_AGENT, '--header', 'Accept: application/json',
+      '--user-agent', USER_AGENT, '--header', `Accept: ${accept}`,
       '--write-out', '\n__SANKA_CURL_META__%{http_code} %{url_effective}', url.href,
     ],
     { encoding: 'utf8', timeout: 20_000, maxBuffer: 3 * 1024 * 1024 }
@@ -203,15 +208,101 @@ export async function searchSanka(query: string, page = 1): Promise<SankaAnimeCa
   const term = query.trim();
   if (!term) return [];
   const safePage = Math.max(1, Math.min(100, Math.trunc(page) || 1));
-  const data = await getData<{ animeList?: SankaAnimeCard[] }>(
-    `/anime/search/${encodeURIComponent(term)}${safePage > 1 ? `?page=${safePage}` : ''}`,
-    300
-  );
+  let data: { animeList?: SankaAnimeCard[] };
+  try {
+    data = await getData<{ animeList?: SankaAnimeCard[] }>(
+      `/anime/search/${encodeURIComponent(term)}${safePage > 1 ? `?page=${safePage}` : ''}`,
+      300
+    );
+  } catch (error) {
+    // The upstream search endpoint returns HTTP 500 for this common misspelling.
+    if (term.toLowerCase() !== 'clanad') throw error;
+    data = await getData<{ animeList?: SankaAnimeCard[] }>(
+      `/anime/search/clannad${safePage > 1 ? `?page=${safePage}` : ''}`,
+      300
+    );
+  }
   return (data.animeList || []).filter((item) => Boolean(item?.title?.trim() && item?.animeId?.trim()));
 }
 
 export async function getSankaAnime(slug: string): Promise<SankaAnimeDetail> {
-  return getData<SankaAnimeDetail>(`/anime/anime/${encodeURIComponent(slug)}`, 600);
+  try {
+    return await getData<SankaAnimeDetail>(`/anime/anime/${encodeURIComponent(slug)}`, 600);
+  } catch (apiError) {
+    try {
+      return await getOtakudesuAnime(slug);
+    } catch {
+      throw apiError;
+    }
+  }
+}
+
+async function getOtakudesuAnime(slug: string): Promise<SankaAnimeDetail> {
+  if (!/^[a-z0-9][a-z0-9-]{0,199}$/i.test(slug)) {
+    throw new UpstreamError('Slug anime Otakudesu tidak valid', { status: 400 });
+  }
+  const origin = 'https://otakudesu.blog';
+  const url = new URL(`/anime/${encodeURIComponent(slug)}/`, origin);
+  let html = '';
+  try {
+    const response = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(10_000),
+      next: { revalidate: 600 },
+    });
+    if (response.ok && new URL(response.url).origin === origin) html = await response.text();
+  } catch {
+    // curl fallback below supports upstreams that reject Node's TLS client.
+  }
+  if (!html) html = await curlText(url, origin, 'text/html,application/xhtml+xml');
+
+  const $ = cheerio.load(html);
+  const title = $('h1').first().text().trim();
+  const episodeList = $('.episodelist li')
+    .map((_, element) => {
+      const anchor = $(element).find('a[href]').first();
+      const href = anchor.attr('href') || '';
+      let parsed: URL;
+      try {
+        parsed = new URL(href, origin);
+      } catch {
+        return null;
+      }
+      if (parsed.origin !== origin || !parsed.pathname.startsWith('/episode/')) return null;
+      const episodeTitle = anchor.text().trim();
+      const eps = episodeTitle.match(/episode\s+(\d+(?:\.\d+)?)/i)?.[1];
+      return {
+        title: episodeTitle,
+        eps,
+        date: $(element).find('.zeebr').text().trim(),
+        episodeId: parsed.pathname.split('/').filter(Boolean).at(-1) || '',
+      };
+    })
+    .get()
+    .filter((item): item is NonNullable<typeof item> => Boolean(item?.eps && item.episodeId));
+  if (!title || episodeList.length === 0) {
+    throw new UpstreamError('Halaman detail Otakudesu tidak berisi data anime', { status: 502, url: url.href });
+  }
+
+  const info = $('.infozin span').toArray();
+  const readInfo = (label: string) => {
+    const target = info.find((element) => $(element).find('b').first().text().trim().replace(/:$/, '').toLowerCase() === label.toLowerCase());
+    return target ? $(target).text().replace(/^.*?:\s*/, '').trim() : '';
+  };
+  const genreNode = info.find((element) => $(element).find('b').first().text().trim().replace(/:$/, '').toLowerCase() === 'genre');
+  return {
+    title,
+    poster: $('.fotoanime img').first().attr('src') || $('.fotoanime img').first().attr('data-src') || '',
+    status: readInfo('Status'),
+    type: readInfo('Tipe'),
+    aired: readInfo('Tanggal Rilis'),
+    synopsis: $('.sinopc').text().trim(),
+    genreList: genreNode
+      ? $(genreNode).find('a').map((_, element) => ({ title: $(element).text().trim() })).get()
+      : [],
+    episodeList,
+  };
 }
 
 export async function getSankaEpisode(slug: string): Promise<SankaEpisodeDetail> {

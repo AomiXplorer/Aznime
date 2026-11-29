@@ -48,7 +48,7 @@ async function searchAdultQuick(query: string) {
 async function mergeQuickResults(query: string, hidori: QuickSearchItem[]) {
   const [index, malzItems] = await Promise.all([
     getHidoriTitleIndex(),
-    getMalzSearch(query, 0, 'views'),
+    getMalzSearch(query, 0, 'views').catch(() => []),
   ]);
 
   return mergeQuickSearchResults(hidori, malzItems.map(malzToQuickItem), index, QUICK_MALZ_LIMIT);

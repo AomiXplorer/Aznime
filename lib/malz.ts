@@ -701,21 +701,27 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
     .flatMap((quality) => (quality.serverList || []).map((server) => ({
       ...server,
       quality: quality.title || '',
-      priority: /filedon/i.test(server.title || '') ? 0 : /blogspot|blogger/i.test(server.title || '') ? 1 : 2,
+      priority: /filedon/i.test(server.title || '') ? 0 : /blogspot|blogger/i.test(server.title || '') ? 1 : /yourupload/i.test(server.title || '') ? 2 : 3,
     })))
     .filter((server) => server.serverId)
     .sort((a, b) => a.priority - b.priority || qualityWeight(b.quality) - qualityWeight(a.quality));
 
   const servers: MalzServer[] = [];
   for (const candidate of candidates.slice(0, 3)) {
-    if (!/filedon|blogspot|blogger/i.test(candidate.title || '')) continue;
+    if (!/filedon|blogspot|blogger|yourupload/i.test(candidate.title || '')) continue;
     const link = (await getSankaServer(candidate.serverId!).catch(() => ''))
       .replace(/&#0*38;|&amp;/gi, '&');
     let host = '';
     try {
       const parsed = new URL(link);
       host = parsed.hostname.toLowerCase();
-      const allowed = host === 'filedon.co' || host.endsWith('.filedon.co') || host === 'www.blogger.com';
+      const allowed =
+        host === 'filedon.co' ||
+        host.endsWith('.filedon.co') ||
+        host === 'www.blogger.com' ||
+        host === 'desudrive.com' ||
+        host === 'yourupload.com' ||
+        host === 'www.yourupload.com';
       if (!allowed || parsed.protocol !== 'https:' || parsed.username || parsed.password) continue;
     } catch {
       continue;
