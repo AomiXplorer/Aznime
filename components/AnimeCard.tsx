@@ -77,7 +77,7 @@ function AnimeCardComponent({
             alt={displayTitle}
             priority={priority}
             proxyWidth={340}
-            unoptimized={item.source === 'malz' || item.source === 'anisail' || item.source === 'nekopoi'}
+            unoptimized={item.source === 'malz' || item.source === 'anisail' || item.source === 'sanka' || item.source === 'nekopoi'}
             sizes="(max-width: 640px) 33vw, (max-width: 1024px) 20vw, 170px"
             fallbackClassName={
               light ? 'bg-[#ded5cc] [&_svg]:text-[#a8968c] [&_span]:text-[#6f625d]' : undefined

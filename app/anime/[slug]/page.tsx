@@ -120,7 +120,7 @@ async function buildMalzDetail(id: string): Promise<AnimeDetailView> {
   const altTitle = malzSinonimList(anime).join(', ') || null;
   const recommendations = (detail.season || [])
     .map(malzToCard)
-    .filter((card) => card.slug !== `malz-${id}`);
+    .filter((card) => card.slug !== malzAnimeSlug(id, anime.judul));
 
   const info: Record<string, string> = {
     Status: anime.status ? malzStatusLabel(anime.status) : '',

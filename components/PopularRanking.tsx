@@ -16,15 +16,15 @@ interface PopularRankingProps {
 type PeriodKey = 'trending' | 'favorite' | 'mostViewed';
 
 const PERIODS: Array<{ key: PeriodKey; label: string }> = [
-  { key: 'trending', label: 'Populer' },
-  { key: 'favorite', label: 'Dilihat terbanyak' },
-  { key: 'mostViewed', label: 'Terbaru' },
+  { key: 'trending', label: 'Sedang tayang' },
+  { key: 'favorite', label: 'Tamat' },
+  { key: 'mostViewed', label: 'Rilis terbaru' },
 ];
 
 const CHAMPION_TAG: Record<PeriodKey, string> = {
-  trending: 'Paling populer',
-  favorite: 'Dilihat terbanyak',
-  mostViewed: 'Terbaru di AniSail',
+  trending: 'Sedang tayang di Sanka',
+  favorite: 'Tamat di Sanka',
+  mostViewed: 'Terbaru dari Sanka',
 };
 
 function itemHref(item: PopularAnimeItem): string {
@@ -105,7 +105,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
                 src={champion.poster}
                 alt={champion.title}
                 proxyWidth={520}
-                unoptimized={champion.source === 'malz' || champion.source === 'anisail'}
+                unoptimized={champion.source === 'malz' || champion.source === 'anisail' || champion.source === 'sanka'}
                 sizes="(max-width: 767px) 40vw, (max-width: 1023px) 30vw, 400px"
               />
               {/* Tirai gelap: cukup untuk menahan teks, tidak sampai menutupi sampul. */}
@@ -188,7 +188,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
                         src={item.poster}
                         alt={item.title}
                         proxyWidth={180}
-                        unoptimized={item.source === 'malz' || item.source === 'anisail'}
+                        unoptimized={item.source === 'malz' || item.source === 'anisail' || item.source === 'sanka'}
                         sizes="(max-width: 1024px) 56px, 90px"
                       />
                     </div>

@@ -27,6 +27,7 @@ const ANIMEIN_HOSTS = new Set([
   'storages.animein.net',
 ]);
 const ANISAIL_HOSTS = new Set(['images.anisail.com']);
+const SANKA_IMAGE_HOSTS = new Set(['otakudesu.blog', 'www.otakudesu.blog']);
 
 const NEKOPOI_HOSTS = new Set(['nekopoi.care', 'www.nekopoi.care']);
 /* Poster dan halaman chapter komik: host utama plus dua mirror resminya.
@@ -82,6 +83,7 @@ const BROWSER_USER_AGENT =
 type Upstream =
   | 'animein'
   | 'anisail'
+  | 'sanka'
   | 'nekopoi'
   | 'hidori'
   | 'anilist'
@@ -99,6 +101,7 @@ function resolveTarget(raw: string | null): { url: URL; upstream: Upstream } | n
     const host = parsed.hostname.toLowerCase();
     if (ANIMEIN_HOSTS.has(host)) return { url: parsed, upstream: 'animein' };
     if (ANISAIL_HOSTS.has(host)) return { url: parsed, upstream: 'anisail' };
+    if (SANKA_IMAGE_HOSTS.has(host)) return { url: parsed, upstream: 'sanka' };
     if (NEKOPOI_HOSTS.has(host)) return { url: parsed, upstream: 'nekopoi' };
     if (KOMIKU_HOSTS.has(host)) return { url: parsed, upstream: 'komiku' };
     if (WEBTOON_HOSTS.has(host)) return { url: parsed, upstream: 'webtoon' };
@@ -116,6 +119,7 @@ function resolveTarget(raw: string | null): { url: URL; upstream: Upstream } | n
 function refererFor(upstream: Upstream): string | undefined {
   if (upstream === 'animein') return 'https://animein.net/';
   if (upstream === 'anisail') return 'https://anisail.com/';
+  if (upstream === 'sanka') return 'https://www.sankavollerei.web.id/';
   if (upstream === 'hidori') return 'https://v10.hidoristream.online/';
   if (upstream === 'komiku') return 'https://komiku.org/';
   if (upstream === 'webtoon') return 'https://m.webtoons.com/';

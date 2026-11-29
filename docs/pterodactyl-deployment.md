@@ -26,7 +26,7 @@ Utamakan variabel Startup individual. Jika variabel tidak tersedia, minta admin 
 | OAuth | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET |
 | Turnstile | TURNSTILE_SITE_KEY atau NEXT_PUBLIC_TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY, TURNSTILE_HOSTNAME, TURNSTILE_REQUIRED |
 | Telegram dan maintenance | TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ADMIN_IDS, MAINTENANCE_BYPASS_SECRET |
-| Canonical, verifikasi dan override sumber opsional | NEXT_PUBLIC_SITE_URL atau APP_URL, GOOGLE_SITE_VERIFICATION, HIDORISTREAM_BASE_URL, ANISAIL_BASE_URL, MALZ_API_BASE_URL, MANGASUSUKU_API_BASE_URL, NEKOPOI_API_BASE_URL |
+| Canonical, verifikasi dan override sumber opsional | NEXT_PUBLIC_SITE_URL atau APP_URL, GOOGLE_SITE_VERIFICATION, HIDORISTREAM_BASE_URL, SANKA_API_BASE_URL, MALZ_API_BASE_URL, MANGASUSUKU_API_BASE_URL, NEKOPOI_API_BASE_URL |
 | Tunnel dan deploy | CLOUDFLARE_TUNNEL_TOKEN, AZNIME_BIND_HOST, AZNIME_AUTODEPLOY, AZNIME_VERIFY_SIGNED_COMMITS, AZNIME_TUNNEL_HEALTH_URL, SERVER_PORT |
 
 Set AUTH_URL dan NEXT_PUBLIC_SITE_URL ke URL HTTPS lingkungan yang tepat. Pertahankan AUTH_SECRET dan mode persistence produksi saat cutover agar sesi dan data tetap terbaca. SUPABASE_ANON_KEY muncul di Vercel dan hanya direferensikan alat migrasi lokal di repo, sehingga aplikasi tidak membutuhkannya. Salin nilai deployment produksi langsung dari dashboard yang berwenang atau pengelola rahasia. Jika nilai sensitif disembunyikan Vercel, ambil dari sumber aslinya di provider. Gunakan Redis, Supabase, OAuth, dan Telegram staging terpisah saat menguji operasi yang menulis. Tambahkan callback /api/auth/oauth/google/callback dan /api/auth/oauth/discord/callback pada hostname staging ke masing-masing provider.

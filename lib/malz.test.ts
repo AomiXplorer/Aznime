@@ -38,12 +38,12 @@ const anime: MalzAnime = {
   selesai: '2017-03-23',
 };
 
-test('slug AniSail dipetakan bolak-balik dan tidak menabrak slug Hidori', () => {
-  assert.equal(malzAnimeIdFromSlug('anisail-naruto-shippuuden-341'), 'naruto-shippuuden-341');
-  assert.equal(malzAnimeIdFromSlug('anisail-341'), '341');
+test('slug Sanka dipetakan bolak-balik dan tidak menabrak slug Hidori', () => {
+  assert.equal(malzAnimeIdFromSlug('sanka-naruto-shippuuden-341'), 'naruto-shippuuden-341');
+  assert.equal(malzAnimeIdFromSlug('sanka-341'), '341');
   assert.equal(malzAnimeIdFromSlug('naruto-shippuuden-subtitle-indonesia'), null);
   assert.equal(
-    malzEpisodeIdFromSlug('anisail-ep-naruto-shippuuden-341-episode-500'),
+    malzEpisodeIdFromSlug('sanka-ep-naruto-shippuuden-341-episode-500'),
     'naruto-shippuuden-341#500'
   );
   assert.equal(malzEpisodeIdFromSlug('malz-341'), null);
@@ -60,8 +60,8 @@ test('normalizeMalzAsset merapikan garis miring ganda pada poster', () => {
 
 test('malzToCard memetakan field API ke kartu katalog', () => {
   const card = malzToCard(anime);
-  assert.equal(card.slug, 'anisail-naruto-shippuuden-341');
-  assert.equal(card.source, 'anisail');
+  assert.equal(card.slug, 'sanka-naruto-shippuuden-341');
+  assert.equal(card.source, 'sanka');
   assert.equal(card.kind, 'anime');
   assert.equal(card.type, 'TV');
   assert.equal(card.status, 'Completed');
@@ -99,7 +99,7 @@ test('respons API baru Malz dipetakan ke kartu dengan slug sumber yang unik', ()
   });
   const card = malzToCard(mapped);
   assert.equal(mapped.id, 'naruto-shippuden-4745');
-  assert.equal(card.slug, 'anisail-naruto-shippuden-4745');
+  assert.equal(card.slug, 'sanka-naruto-shippuden-4745');
   assert.equal(
     card.poster,
     '/api/img?u=' + encodeURIComponent('https://img.anikai.org/poster/naruto.webp')
@@ -123,8 +123,8 @@ test('label status dan tipe memakai bahasa yang dipakai katalog Hidori', () => {
 
 test('malzToQuickItem dan malzToEpisodeSummary menjaga slug yang bisa dirutekan', () => {
   const quick = malzToQuickItem(anime);
-  assert.equal(quick.slug, 'anisail-naruto-shippuuden-341');
-  assert.equal(quick.source, 'anisail');
+  assert.equal(quick.slug, 'sanka-naruto-shippuuden-341');
+  assert.equal(quick.source, 'sanka');
 
   const episode = malzToEpisodeSummary({
     id: 'naruto-shippuuden-341#500',
@@ -135,7 +135,7 @@ test('malzToQuickItem dan malzToEpisodeSummary menjaga slug yang bisa dirutekan'
     tanggal: '2 Aug 2019',
     gambar: '',
   }, anime.judul);
-  assert.equal(episode.slug, 'anisail-ep-naruto-shippuuden-341-episode-500');
+  assert.equal(episode.slug, 'sanka-ep-naruto-shippuuden-341-episode-500');
   assert.equal(episode.number, '500');
 });
 
@@ -173,12 +173,12 @@ test('malzImageUrl mengarahkan poster lewat proxy gambar', () => {
 });
 
 
-test('slug episode AniSail tetap diberi awalan sumber agar tidak bertabrakan dengan Hidori', () => {
-  assert.equal(malzEpisodeSlug('black-clover-49385#136', 'Black Clover', '136'), 'anisail-ep-black-clover-49385-episode-136');
-  assert.equal(malzEpisodeSlug('49385'), 'anisail-ep-49385');
+test('slug episode Sanka tetap diberi awalan sumber agar tidak bertabrakan dengan Hidori', () => {
+  assert.equal(malzEpisodeSlug('black-clover-49385#136', 'Black Clover', '136'), 'sanka-ep-black-clover-49385-episode-136');
+  assert.equal(malzEpisodeSlug('49385'), 'sanka-ep-49385');
   assert.deepEqual(malzReadableEpisodeFromSlug('black-clover-episode-136'), {
     titleSlug: 'black-clover',
     number: 136,
   });
-  assert.equal(malzReadableEpisodeFromSlug('anisail-ep-49385'), null);
+  assert.equal(malzReadableEpisodeFromSlug('sanka-ep-49385'), null);
 });

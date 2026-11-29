@@ -589,20 +589,19 @@ export function malzRankingWithoutHidori(
 }
 
 export interface MalzPopularRanking {
-  /** Urutan trending dari arsip Malz, apa adanya. */
+  /** Anime ongoing dari home Sanka. */
   trending: PopularAnimeItem[];
-  /** Diurutkan dari skor tertinggi (API tidak mengirim hitungan favorit). */
+  /** Anime yang sudah selesai dari home Sanka. */
   favorite: PopularAnimeItem[];
-  /** Daftar terbaru (API tidak mengirim hitungan views). */
+  /** Rilisan terbaru dari daftar ongoing Sanka. */
   mostViewed: PopularAnimeItem[];
 }
 
 /**
- * Peringkat "Top 5 populer" di beranda diambil dari arsip Malz, bukan dari
- * daftar populer Hidori. Daftar Hidori sering memuat judul yang tidak cocok
- * dengan katalog Aznime (judul salah, entri duplikat, atau anime yang tidak
- * ada di sumber lain). Ranking API Malz memakai endpoint trending; judul yang
- * sudah ada di Hidori atau duplikat antarhasil dibuang sebelum ditampilkan.
+ * Tiga kelompok beranda diambil dari home Sanka. API tidak mengembalikan
+ * hitungan views/favorit di endpoint ini, jadi kelompok diberi nama sesuai
+ * status dan urutan rilis; judul yang sudah ada di Hidori atau duplikat
+ * antarhasil tetap dibuang sebelum ditampilkan.
  */
 export async function getMalzPopularRanking(
   limit = 5,
@@ -611,15 +610,15 @@ export async function getMalzPopularRanking(
   const [trendingItems, recentItems, home] = await Promise.all([
     getMalzTrending(50).catch(() => []),
     getMalzRecent(50).catch(() => []),
-    getMalzHome(50).catch(() => ({ items: [] as MalzAnime[] })),
+    getMalzHome(50).catch(() => ({ items: [] as MalzAnime[], ongoing: [] as MalzAnime[], completed: [] as MalzAnime[] })),
   ]);
+  const ongoing = home.ongoing || recentItems;
+  const completed = home.completed || [];
   const source = trendingItems.length > 0 ? trendingItems : home.items?.length ? home.items : recentItems;
 
-  const score = (anime: MalzAnime) => Number(anime.views) || 0;
-
   return {
-    trending: malzRankingWithoutHidori(source, hidoriIndex, limit),
-    favorite: malzRankingWithoutHidori([...source].sort((a, b) => score(b) - score(a)), hidoriIndex, limit),
+    trending: malzRankingWithoutHidori(ongoing, hidoriIndex, limit),
+    favorite: malzRankingWithoutHidori(completed, hidoriIndex, limit),
     mostViewed: malzRankingWithoutHidori(recentItems.length > 0 ? recentItems : source, hidoriIndex, limit),
   };
 }
