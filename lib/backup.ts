@@ -59,6 +59,13 @@ const EXCLUDED_DIRS = new Set([
 
 const EXCLUDED_FILES = new Set(['.DS_Store', 'tsconfig.tsbuildinfo']);
 
+function isExcludedDirectory(name: string): boolean {
+  // `production/shared/aznime.git` is a disposable bare clone of GitHub. It can
+  // contain many historical packfiles and is recreated by the supervisor on
+  // the next fetch, so matching only a directory named exactly `.git` misses it.
+  return EXCLUDED_DIRS.has(name) || name.toLowerCase().endsWith('.git');
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -152,7 +159,7 @@ async function collect(
   if (info.isSymbolicLink()) return;
 
   if (info.isDirectory()) {
-    if (EXCLUDED_DIRS.has(path.basename(relative))) return;
+    if (isExcludedDirectory(path.basename(relative))) return;
     entries.push({ name: `${relative}/`, size: 0, mtime: Math.floor(info.mtimeMs / 1000), type: '5' });
     const children = await readdir(absolute).catch(() => [] as string[]);
     for (const child of children.sort()) {

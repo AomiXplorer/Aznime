@@ -11,6 +11,9 @@ async function makePanelRoot(): Promise<string> {
   const release = 'abc1234';
 
   await mkdir(path.join(root, 'production', 'shared'), { recursive: true });
+  await mkdir(path.join(root, 'production', 'shared', 'aznime.git', 'objects', 'pack'), {
+    recursive: true,
+  });
   await mkdir(path.join(root, 'production', 'releases', release, 'lib'), { recursive: true });
   await mkdir(path.join(root, 'production', 'releases', release, 'node_modules', 'pkg'), {
     recursive: true,
@@ -26,6 +29,10 @@ async function makePanelRoot(): Promise<string> {
     JSON.stringify({ current: release, previous: null })
   );
   await writeFile(path.join(root, 'production', 'shared', 'runtime.env'), 'A=1\n');
+  await writeFile(
+    path.join(root, 'production', 'shared', 'aznime.git', 'objects', 'pack', 'packfile'),
+    'rebuildable Git object pack\n'
+  );
   await writeFile(path.join(root, 'production', 'releases', release, 'lib', 'a.ts'), 'export {};\n');
   await writeFile(
     path.join(root, 'production', 'releases', release, 'node_modules', 'pkg', 'index.js'),
@@ -36,7 +43,7 @@ async function makePanelRoot(): Promise<string> {
   return root;
 }
 
-test('arsip panel memuat data server tanpa node_modules, .next, dan cache', async () => {
+test('arsip panel memuat data server tanpa dependensi, hasil build, cache, dan clone Git', async () => {
   const root = await makePanelRoot();
   const previous = process.env.AZNIME_PANEL_ROOT;
   process.env.AZNIME_PANEL_ROOT = root;
@@ -52,6 +59,7 @@ test('arsip panel memuat data server tanpa node_modules, .next, dan cache', asyn
     assert.ok(raw.includes('production/releases/abc1234/lib/a.ts'), 'rilis aktif ikut');
     assert.ok(!raw.includes('node_modules'), 'node_modules tidak boleh ikut');
     assert.ok(!raw.includes('.next/cache'), 'hasil build tidak boleh ikut');
+    assert.ok(!raw.includes('production/shared/aznime.git'), 'bare clone Git tidak boleh ikut');
   } finally {
     if (previous === undefined) delete process.env.AZNIME_PANEL_ROOT;
     else process.env.AZNIME_PANEL_ROOT = previous;
@@ -60,11 +68,17 @@ test('arsip panel memuat data server tanpa node_modules, .next, dan cache', asyn
 
 test('arsip panel ditolak saat folder panel tidak ditemukan', async () => {
   const previous = process.env.AZNIME_PANEL_ROOT;
-  process.env.AZNIME_PANEL_ROOT = path.join(tmpdir(), 'aznime-tidak-ada-xyz');
+  const previousCwd = process.cwd();
+  const isolatedCwd = await mkdtemp(path.join(tmpdir(), 'aznime-bukan-panel-'));
+  delete process.env.AZNIME_PANEL_ROOT;
 
   try {
+    // Supervisor tests run inside production/releases/<sha> in the real panel.
+    // Move outside that tree so this negative case never backs up the live root.
+    process.chdir(isolatedCwd);
     await assert.rejects(createPanelBackup(), /Folder panel tidak ditemukan/);
   } finally {
+    process.chdir(previousCwd);
     if (previous === undefined) delete process.env.AZNIME_PANEL_ROOT;
     else process.env.AZNIME_PANEL_ROOT = previous;
   }
