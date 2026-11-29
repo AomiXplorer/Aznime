@@ -365,7 +365,9 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
     } catch {
       // Biarkan URL lama tetap merender kalau metadata episode gagal diambil.
     }
-    if (canonical) permanentRedirect(`/watch/${encodeURIComponent(canonical)}`);
+    if (canonical && canonical !== decodedSlug) {
+      permanentRedirect(`/watch/${encodeURIComponent(canonical)}`);
+    }
     return <MalzWatchPage episodeId={malzEpisodeId} />;
   }
 
