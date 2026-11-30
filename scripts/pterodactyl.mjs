@@ -57,7 +57,7 @@ const systemEnv = {
 const buildEnv = { ...systemEnv };
 if (previewSha) buildEnv.AZNIME_STAGING = '1';
 for (const key of [
-  'HIDORISTREAM_BASE_URL', 'SANKA_API_BASE_URL', 'MALZ_API_BASE_URL', 'MANGASUSUKU_API_BASE_URL',
+  'HIDORISTREAM_BASE_URL', 'ANISAIL_BASE', 'MALZ_API_BASE_URL', 'MANGASUSUKU_API_BASE_URL',
   'NEKOPOI_API_BASE_URL', 'NEXT_PUBLIC_SITE_URL', 'APP_URL', 'GOOGLE_SITE_VERIFICATION',
 ]) {
   if (process.env[key] !== undefined) buildEnv[key] = process.env[key];

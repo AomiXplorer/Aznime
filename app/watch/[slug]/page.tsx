@@ -311,7 +311,6 @@ async function MalzWatchPage({ episodeId }: { episodeId: string }) {
               poster={data.episodePoster}
               totalEpisodes={data.totalEpisodes}
               malzSearch={{ animeId: data.animeId, perPage: data.perPage }}
-              animekompiLookup={{ title: data.seriesTitle, episodeNumber: data.episodeNumber }}
             />
           </>
         )
@@ -432,7 +431,6 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
               seriesSlug={seriesSlug}
               seriesTitle={seriesTitle}
               poster={seriesDetail?.poster || null}
-              animekompiLookup={{ title: seriesTitle, episodeNumber }}
             />
           </>
         )

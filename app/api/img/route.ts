@@ -26,8 +26,7 @@ const ANIMEIN_HOSTS = new Set([
   'animeinweb.com',
   'storages.animein.net',
 ]);
-const ANISAIL_HOSTS = new Set(['images.anisail.com']);
-const SANKA_IMAGE_HOSTS = new Set(['otakudesu.blog', 'www.otakudesu.blog']);
+const ANISAIL_HOSTS = new Set(['anisail.com', 'www.anisail.com', 'images.anisail.com']);
 const SAMEHADAKU_IMAGE_HOSTS = new Set(['v2.samehadaku.how']);
 
 const NEKOPOI_HOSTS = new Set(['nekopoi.care', 'www.nekopoi.care']);
@@ -94,7 +93,6 @@ const BROWSER_USER_AGENT =
 type Upstream =
   | 'animein'
   | 'anisail'
-  | 'sanka'
   | 'samehadaku'
   | 'nekopoi'
   | 'hidori'
@@ -113,7 +111,6 @@ function resolveTarget(raw: string | null): { url: URL; upstream: Upstream } | n
     const host = parsed.hostname.toLowerCase();
     if (ANIMEIN_HOSTS.has(host)) return { url: parsed, upstream: 'animein' };
     if (ANISAIL_HOSTS.has(host)) return { url: parsed, upstream: 'anisail' };
-    if (SANKA_IMAGE_HOSTS.has(host)) return { url: parsed, upstream: 'sanka' };
     if (SAMEHADAKU_IMAGE_HOSTS.has(host)) return { url: parsed, upstream: 'samehadaku' };
     if (NEKOPOI_HOSTS.has(host)) return { url: parsed, upstream: 'nekopoi' };
     if (KOMIKU_HOSTS.has(host)) return { url: parsed, upstream: 'komiku' };
@@ -132,7 +129,6 @@ function resolveTarget(raw: string | null): { url: URL; upstream: Upstream } | n
 function refererFor(upstream: Upstream): string | undefined {
   if (upstream === 'animein') return 'https://animein.net/';
   if (upstream === 'anisail') return 'https://anisail.com/';
-  if (upstream === 'sanka') return 'https://www.sankavollerei.web.id/';
   if (upstream === 'samehadaku') return 'https://v2.samehadaku.how/';
   if (upstream === 'hidori') return 'https://v10.hidoristream.online/';
   if (upstream === 'komiku') return 'https://komiku.org/';

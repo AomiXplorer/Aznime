@@ -46,10 +46,6 @@ interface VideoPlayerProps {
     animeId: string;
     perPage: number;
   };
-  animekompiLookup?: {
-    title: string;
-    episodeNumber: string | null;
-  };
 }
 
 /** Mirror yang telah dipilih untuk pemutar minim iklan. */
@@ -224,41 +220,12 @@ export function VideoPlayer({
   poster,
   totalEpisodes,
   malzSearch,
-  animekompiLookup,
   standalone = false,
 }: VideoPlayerProps) {
   const pathname = usePathname();
-  const [animekompiServers, setAnimekompiServers] = useState<MirrorServer[]>([]);
-
-  useEffect(() => {
-    const title = animekompiLookup?.title.trim() || '';
-    const episodeNumber = animekompiLookup?.episodeNumber || '';
-    if (!title || !episodeNumber) {
-      setAnimekompiServers([]);
-      return;
-    }
-
-    const controller = new AbortController();
-    const params = new URLSearchParams({ title, episode: episodeNumber });
-    void fetch(`/api/animekompi-mirrors?${params}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    })
-      .then(async (response) => {
-        if (!response.ok) return [] as MirrorServer[];
-        const result = (await response.json()) as { servers?: MirrorServer[] };
-        return Array.isArray(result.servers) ? result.servers : [];
-      })
-      .then(setAnimekompiServers)
-      .catch(() => {
-        if (!controller.signal.aborted) setAnimekompiServers([]);
-      });
-
-    return () => controller.abort();
-  }, [animekompiLookup?.title, animekompiLookup?.episodeNumber]);
 
   const effectiveServers = useMemo<MirrorServer[]>(() => {
-    const unique = [...animekompiServers, ...(servers ?? [])].filter(
+    const unique = [...(servers ?? [])].filter(
       (server, index, list) => list.findIndex((item) => item.url === server.url) === index
     );
     const usable = unique.filter(server => server?.available && server.url);
@@ -289,7 +256,7 @@ export function VideoPlayer({
         Number(isDefaultServer(b)) - Number(isDefaultServer(a)) ||
         abyssQualityRank(a) - abyssQualityRank(b)
     );
-  }, [servers, defaultEmbed, animekompiServers]);
+  }, [servers, defaultEmbed]);
 
   const playable = useMemo(
     () =>

@@ -22,9 +22,9 @@ const PERIODS: Array<{ key: PeriodKey; label: string }> = [
 ];
 
 const CHAMPION_TAG: Record<PeriodKey, string> = {
-  trending: 'Sedang tayang di Sanka',
-  favorite: 'Tamat di Sanka',
-  mostViewed: 'Terbaru dari Sanka',
+  trending: 'Populer di AnimeSail',
+  favorite: 'Tamat di AnimeSail',
+  mostViewed: 'Rilis terbaru AnimeSail',
 };
 
 function itemHref(item: PopularAnimeItem): string {
@@ -52,7 +52,11 @@ function itemHref(item: PopularAnimeItem): string {
 export function PopularRanking({ trending, favorite, mostViewed }: PopularRankingProps) {
   const [period, setPeriod] = useState<PeriodKey>('trending');
   const map: Record<PeriodKey, PopularAnimeItem[]> = { trending, favorite, mostViewed };
-  const list = map[period].slice(0, 5);
+  const availablePeriods = PERIODS.filter((item) => map[item.key].length > 0);
+  const activePeriod = availablePeriods.some((item) => item.key === period)
+    ? period
+    : availablePeriods[0]?.key || 'trending';
+  const list = map[activePeriod].slice(0, 5);
   const champion = list[0] || null;
   const runners = list.slice(1);
 
@@ -69,7 +73,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
           aria-label="Periode peringkat"
           className="flex gap-0.5 self-start rounded-[6px] border border-line bg-surface p-0.5 sm:self-auto sm:gap-1 sm:p-1"
         >
-          {PERIODS.map((p) => {
+          {availablePeriods.map((p) => {
             const active = period === p.key;
             return (
               <button
@@ -105,7 +109,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
                 src={champion.poster}
                 alt={champion.title}
                 proxyWidth={520}
-                unoptimized={champion.source === 'malz' || champion.source === 'anisail' || champion.source === 'sanka'}
+                unoptimized={champion.source === 'malz' || champion.source === 'anisail'}
                 sizes="(max-width: 767px) 40vw, (max-width: 1023px) 30vw, 400px"
               />
               {/* Tirai gelap: cukup untuk menahan teks, tidak sampai menutupi sampul. */}
@@ -125,7 +129,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
               {/* Sempit: label + nomor di kaki sampul. */}
               <span className="absolute inset-x-0 bottom-0 p-3 md:hidden">
                 <span className="block truncate text-[10px] font-medium text-accent-soft">
-                  {CHAMPION_TAG[period]}
+                  {CHAMPION_TAG[activePeriod]}
                 </span>
                 <span className="mt-0.5 block font-display text-[2.4rem] font-semibold leading-none tracking-[-0.04em] text-white tabular-nums">
                   01
@@ -139,7 +143,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
                 </span>
                 <span aria-hidden="true" className="h-7 w-px shrink-0 bg-white/25" />
                 <span className="text-[10px] font-medium uppercase leading-[1.3] tracking-[0.16em] text-accent-soft">
-                  {CHAMPION_TAG[period]}
+                  {CHAMPION_TAG[activePeriod]}
                 </span>
               </span>
             </div>
@@ -166,7 +170,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
               const rank = index + 2;
               const isRunnerUp = rank <= 3;
               return (
-                <li key={`${period}-${item.slug || item.postId || rank}`} className="min-h-0">
+                <li key={`${activePeriod}-${item.slug || item.postId || rank}`} className="min-h-0">
                   <Link
                     href={itemHref(item)}
                     prefetch={false}
@@ -188,7 +192,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
                         src={item.poster}
                         alt={item.title}
                         proxyWidth={180}
-                        unoptimized={item.source === 'malz' || item.source === 'anisail' || item.source === 'sanka'}
+                        unoptimized={item.source === 'malz' || item.source === 'anisail'}
                         sizes="(max-width: 1024px) 56px, 90px"
                       />
                     </div>
