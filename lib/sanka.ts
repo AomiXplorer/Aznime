@@ -82,12 +82,12 @@ async function curlText(
   const { stdout } = await execFileAsync(
     'curl',
     [
-      '--silent', '--show-error', '--location', '--max-time', '18', '--connect-timeout', '8',
+      '--silent', '--show-error', '--location', '--max-time', '8', '--connect-timeout', '4',
       '--max-filesize', '2097152', '--proto', '=https', '--proto-redir', '=https',
       '--user-agent', USER_AGENT, '--header', `Accept: ${accept}`,
       '--write-out', '\n__SANKA_CURL_META__%{http_code} %{url_effective}', url.href,
     ],
-    { encoding: 'utf8', timeout: 20_000, maxBuffer: 3 * 1024 * 1024 }
+    { encoding: 'utf8', timeout: 9_000, maxBuffer: 3 * 1024 * 1024 }
   );
   const marker = '\n__SANKA_CURL_META__';
   const markerIndex = stdout.lastIndexOf(marker);
@@ -140,7 +140,7 @@ async function fetchTextUncached(path: string, revalidate: number): Promise<stri
         'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8',
       },
       redirect: 'follow',
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(8_000),
       next: { revalidate },
     });
     if (response.ok) body = await response.text();
@@ -158,12 +158,26 @@ async function fetchTextUncached(path: string, revalidate: number): Promise<stri
     }
   };
 
+  if (response && !response.ok) {
+    throw new UpstreamError(`Sanka API membalas HTTP ${response.status}`, {
+      status: response.status,
+      url: url.href,
+    });
+  }
+
+  if (response && !isSuccessfulJson(body)) {
+    throw new UpstreamError('Sanka API tidak mengembalikan data yang valid', {
+      status: response.status || 502,
+      url: url.href,
+    });
+  }
+
   if (!isSuccessfulJson(body)) {
     try {
       body = await curlText(url, base.origin);
     } catch {
       throw new UpstreamError(
-        response ? `Sanka API membalas HTTP ${response.status}` : 'Gagal terhubung ke Sanka API',
+        'Gagal terhubung ke Sanka API',
         { status: response?.status, url: url.href }
       );
     }

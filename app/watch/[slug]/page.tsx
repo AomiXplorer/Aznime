@@ -1,11 +1,10 @@
 import type { Metadata } from 'next';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { getDetail, getEpisode, UpstreamError } from '@/lib/scraper';
 import type { EpisodeNavLink, EpisodeSummary } from '@/lib/scraper/types';
 import { cleanEpisodeTitle, episodeNumberFromTitle } from '@/lib/episode-format';
 import {
   getMalzDetail,
-  getMalzEpisodes,
   getMalzStream,
   malzAnimeSlug,
   malzEpisodeIdFromSlug,
@@ -20,7 +19,6 @@ import {
   malzToEpisodeSummary,
   type MalzEpisode,
 } from '@/lib/malz';
-import { getAnimekompiMirrors } from '@/lib/sanka';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { EpisodeList } from '@/components/EpisodeList';
 import { MalzEpisodeList } from '@/components/MalzEpisodeList';
@@ -120,12 +118,9 @@ async function buildMalzWatch(episodeId: string): Promise<MalzWatchData> {
 
   const episode = stream.episode;
   const animeId = episode.id_anime;
-  const [detail, firstPage] = await Promise.all([
-    getMalzDetail(animeId).catch(() => null),
-    getMalzEpisodes(animeId, 0),
-  ]);
-
-  const perHalaman = firstPage.perHalaman;
+  const detail = await getMalzDetail(animeId);
+  const perHalaman = 30;
+  const firstPage = { items: detail.episodes.slice(0, perHalaman), perHalaman };
   const maxNumber = Number.parseFloat(firstPage.items[0]?.episode || '') || 0;
   const targetNumber = Number.parseFloat(episode.episode || '') || 0;
 
@@ -136,10 +131,12 @@ async function buildMalzWatch(episodeId: string): Promise<MalzWatchData> {
       ? Math.max(0, Math.floor((maxNumber - targetNumber) / perHalaman))
       : 0;
 
-  const [pageA, pageB] = await Promise.all([
-    targetPage === 0 ? Promise.resolve(firstPage) : getMalzEpisodes(animeId, targetPage).catch(() => firstPage),
-    getMalzEpisodes(animeId, targetPage + 1).catch(() => null),
-  ]);
+  const pageA = {
+    items: detail.episodes.slice(targetPage * perHalaman, (targetPage + 1) * perHalaman),
+  };
+  const pageB = {
+    items: detail.episodes.slice((targetPage + 1) * perHalaman, (targetPage + 2) * perHalaman),
+  };
 
   const episodeById = new Map<string, MalzEpisode>();
   for (const item of [...pageA.items, ...(pageB?.items || [])]) episodeById.set(item.id, item);
@@ -168,11 +165,7 @@ async function buildMalzWatch(episodeId: string): Promise<MalzWatchData> {
     totalEpisodes,
     ...firstPage.items.map((item) => Number.parseFloat(item.episode) || 0)
   );
-  const animekompiServers = await getAnimekompiMirrors(detail?.anime.judul || '', episode.episode);
-  const servers = [
-    ...animekompiServers,
-    ...proxiedVideoMirrors(malzServersToMirrors(stream.servers)),
-  ].filter((server, index, list) => list.findIndex((item) => item.url === server.url) === index);
+  const servers = proxiedVideoMirrors(malzServersToMirrors(stream.servers));
   const firstDirect = servers.find((server) => server.type === 'video' || server.type === 'hls');
   const posterTitle = cleanEpisodeTitle(detail?.anime.judul || 'Anime');
   const seriesPoster = detail ? malzToCard(detail.anime).poster : null;
@@ -210,44 +203,19 @@ export async function generateMetadata({ params }: WatchPageProps): Promise<Meta
   const { slug } = await params;
   const decodedSlug = decodeURIComponent(slug);
   const readable = malzReadableEpisodeFromSlug(decodedSlug);
-  const malzEpisodeId =
-    malzEpisodeIdFromSlug(decodedSlug) ||
-    (readable ? await resolveMalzEpisodeId(decodedSlug) : null);
+  const malzEpisodeId = malzEpisodeIdFromSlug(decodedSlug);
 
-  if (malzEpisodeId) {
-    try {
-      const stream = await getMalzStream(malzEpisodeId);
-      const episode = stream.episode;
-      if (!episode) return { title: 'Nonton anime' };
-      const label = cleanEpisodeTitle(episode.judul || `Episode ${episode.episode}`);
-
-      /* Judul episode dari arsip sering cuma "Episode 2", jadi puluhan halaman
-         berbeda akan punya judul identik. Nama seri ditempel di depan supaya
-         setiap halaman punya judul unik; detail seri sudah di-cache 900 detik
-         dan dipakai juga saat merender halaman, jadi tidak menambah beban. */
-      const seriesTitle = episode.id_anime
-        ? await getMalzDetail(episode.id_anime)
-            .then((detail) => cleanEpisodeTitle(detail.anime.judul))
-            .catch(() => null)
-        : null;
-
-      const generic = /^episode\b/i.test(label);
-      const uniqueLabel =
-        seriesTitle && !label.toLowerCase().includes(seriesTitle.toLowerCase())
-          ? `${seriesTitle} ${generic ? label : `Episode ${episode.episode}`}`
-          : label;
-      const canonicalSlug = malzEpisodeSlug(malzEpisodeId, seriesTitle, episode.episode);
-
-      const description = `Nonton streaming ${uniqueLabel} subtitle Indonesia di Aznime. Pilih kualitas video yang tersedia.`;
-      return {
-        title: uniqueLabel,
-        description,
-        alternates: { canonical: `/watch/${encodeURIComponent(canonicalSlug)}` },
-        ...socialMeta(uniqueLabel, description),
-      };
-    } catch {
-      return { title: 'Nonton anime' };
-    }
+  if (malzEpisodeId || readable) {
+    const label = readable
+      ? `${readable.titleSlug.replace(/-/g, ' ')} Episode ${readable.number}`
+      : 'Nonton anime';
+    const description = `Nonton ${label} subtitle Indonesia di Aznime. Pilih server yang tersedia.`;
+    return {
+      title: label,
+      description,
+      alternates: { canonical: `/watch/${encodeURIComponent(decodedSlug)}` },
+      ...socialMeta(label, description),
+    };
   }
 
   try {
@@ -343,6 +311,7 @@ async function MalzWatchPage({ episodeId }: { episodeId: string }) {
               poster={data.episodePoster}
               totalEpisodes={data.totalEpisodes}
               malzSearch={{ animeId: data.animeId, perPage: data.perPage }}
+              animekompiLookup={{ title: data.seriesTitle, episodeNumber: data.episodeNumber }}
             />
           </>
         )
@@ -357,22 +326,6 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
   const malzEpisodeId = malzEpisodeIdFromSlug(decodedSlug);
 
   if (malzEpisodeId) {
-    let canonical: string | null = null;
-    try {
-      const stream = await getMalzStream(malzEpisodeId);
-      const episode = stream.episode;
-      if (episode?.id_anime) {
-        const detail = await getMalzDetail(episode.id_anime).catch(() => null);
-        if (detail?.anime.judul) {
-          canonical = malzEpisodeSlug(malzEpisodeId, detail.anime.judul, episode.episode);
-        }
-      }
-    } catch {
-      // Biarkan URL lama tetap merender kalau metadata episode gagal diambil.
-    }
-    if (canonical && canonical !== decodedSlug) {
-      permanentRedirect(`/watch/${encodeURIComponent(canonical)}`);
-    }
     return <MalzWatchPage episodeId={malzEpisodeId} />;
   }
 
@@ -413,12 +366,6 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
     episodeNumberFromTitle(episode.title) ||
     seriesDetail?.episodes?.find((ep) => ep.slug === decodedSlug)?.number ||
     null;
-
-  const animekompiServers = await getAnimekompiMirrors(seriesTitle, episodeNumber);
-  const watchServers = [
-    ...animekompiServers,
-    ...episode.servers,
-  ].filter((server, index, list) => list.findIndex((item) => item.url === server.url) === index);
 
   const episodes = seriesDetail?.episodes ?? [];
   const currentIdx = episodes.findIndex((ep) => ep.slug === decodedSlug || ep.url === episode.url);
@@ -473,7 +420,7 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
             <VideoPlayer
               key={decodedSlug}
               title={cleanTitle}
-              servers={watchServers}
+              servers={episode.servers}
               defaultEmbed={episode.defaultEmbed}
               episodes={episodes.map((item) => ({
                 title: item.title,
@@ -485,6 +432,7 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
               seriesSlug={seriesSlug}
               seriesTitle={seriesTitle}
               poster={seriesDetail?.poster || null}
+              animekompiLookup={{ title: seriesTitle, episodeNumber }}
             />
           </>
         )
