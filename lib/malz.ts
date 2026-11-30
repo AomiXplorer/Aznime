@@ -701,14 +701,24 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
     .flatMap((quality) => (quality.serverList || []).map((server) => ({
       ...server,
       quality: quality.title || '',
-      priority: /filedon/i.test(server.title || '') ? 0 : /blogspot|blogger/i.test(server.title || '') ? 1 : /yourupload/i.test(server.title || '') ? 2 : 3,
+      priority: /filedon/i.test(server.title || '')
+        ? 0
+        : /mega/i.test(server.title || '')
+          ? 1
+          : /vidhide/i.test(server.title || '')
+            ? 2
+            : /blogspot|blogger/i.test(server.title || '')
+              ? 3
+              : /yourupload/i.test(server.title || '')
+                ? 4
+                : 5,
     })))
     .filter((server) => server.serverId || server.embed)
     .sort((a, b) => a.priority - b.priority || qualityWeight(b.quality) - qualityWeight(a.quality));
 
   const servers: MalzServer[] = [];
-  for (const candidate of candidates.slice(0, 3)) {
-    if (!/filedon|blogspot|blogger|yourupload/i.test(candidate.title || '')) continue;
+  for (const candidate of candidates.slice(0, 8)) {
+    if (!/filedon|blogspot|blogger|yourupload|vidhide|mega/i.test(candidate.title || '')) continue;
     const link = (candidate.embed || (await getSankaServer(candidate.serverId || '').catch(() => '')))
       .replace(/&#0*38;|&amp;/gi, '&');
     let host = '';
@@ -721,8 +731,13 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
         host === 'www.blogger.com' ||
         host === 'desudrive.com' ||
         host === 'yourupload.com' ||
-        host === 'www.yourupload.com';
-      if (!allowed || parsed.protocol !== 'https:' || parsed.username || parsed.password) continue;
+        host === 'www.yourupload.com' ||
+        host === 'mega.nz' ||
+        host === 'vidhide.com' ||
+        host.endsWith('.vidhide.com') ||
+        host === 'odvidhide.com' ||
+        host.endsWith('.odvidhide.com');
+      if (!allowed || parsed.protocol !== 'https:' || parsed.username || parsed.password || servers.some((server) => server.host === host)) continue;
     } catch {
       continue;
     }
