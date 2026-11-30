@@ -448,7 +448,10 @@ function malzPoster(anime: MalzAnime): string | null {
     return posterUrlWithTitleFallback(raw, anime.judul.trim(), malzSinonimList(anime)[0] || null);
   }
   if (raw && malzSourceFromId(anime.id) === 'samehadaku') {
-    return posterUrlWithTitleFallback(raw, anime.judul.trim(), malzSinonimList(anime)[0] || null);
+    /* Samehadaku's thumbnails are small public CDN files, but server-side
+       fetching is inconsistent and makes the image proxy return placeholders.
+       Let the browser fetch them directly to keep the cards fast. */
+    return raw;
   }
   return malzImageUrl(anime.poster) || malzImageUrl(anime.cover);
 }
