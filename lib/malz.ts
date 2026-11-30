@@ -517,17 +517,6 @@ function qualityWeight(quality: string): number {
   return match ? Number(match[1]) : 0;
 }
 
-/* Tiga embed Mega untuk Tantei wa Mou, Shindeiru S2 episode 1 sudah
-   menampilkan "File no longer accessible". Abaikan mirror yang mati ini agar
-   mirror Blogger yang masih terbuka menjadi pilihan awal. */
-const unavailableMegaEmbedIds = new Set(['8Ig0BTiB', 'UBA3jQqQ', 'VU5VWDYY']);
-
-function isUnavailableMegaEmbed(link: string, host: string): boolean {
-  if (host !== 'mega.nz') return false;
-  const embedId = new URL(link).pathname.match(/^\/embed\/([^/]+)/)?.[1];
-  return Boolean(embedId && unavailableMegaEmbedIds.has(embedId));
-}
-
 /**
  * Server direct Malz adalah MP4 di storages.animein.net yang hanya bisa diambil
  * browser pengunjung (Cloudflare menolak permintaan server). Urutan sengaja
@@ -802,7 +791,6 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
   const seenLinks = new Set<string>();
   const servers: MalzServer[] = resolvedServers
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
-    .filter(({ link, host }) => !isUnavailableMegaEmbed(link, host))
     .filter(({ link }) => {
       if (seenLinks.has(link)) return false;
       seenLinks.add(link);
