@@ -48,10 +48,10 @@ interface VideoPlayerProps {
   };
 }
 
-/** Hanya dua server ini yang dipakai; sisanya disembunyikan. */
-const ALLOWED_SERVERS = ['vastads', 'abyss'] as const;
-/** Server default saat halaman dibuka. */
-const DEFAULT_SERVER = 'abyss';
+/** Sumber yang sudah dipilih untuk pemutar: Animekompi, Vastads, dan Abyss. */
+const ALLOWED_SERVERS = ['animekompi', 'vastads', 'abyss'] as const;
+/** Animekompi diprioritaskan saat tersedia. */
+const DEFAULT_SERVER = 'animekompi';
 /** Jika server terpilih belum selesai dimuat sampai batas ini, pindah ke cadangan. */
 const STALL_MS = 12000;
 /** Kunci localStorage untuk preferensi theater. */
@@ -61,7 +61,14 @@ const isDirect = (s: MirrorServer) => s.type === 'hls' || s.type === 'video';
 const normalizeServerName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '');
 
 const isVastads = (s: MirrorServer) => normalizeServerName(s.name).startsWith('vastads');
-const isAbyss = (s: MirrorServer) => normalizeServerName(s.name).startsWith('abyss');
+const isAbyss = (s: MirrorServer) => {
+  if (normalizeServerName(s.name).startsWith('abyss') || /hd\s*pahe/i.test(s.name)) return true;
+  try {
+    return new URL(s.url || '').hostname.toLowerCase() === 'player.abyssplayer.com';
+  } catch {
+    return false;
+  }
+};
 
 const isDefaultServer = (s: MirrorServer) => normalizeServerName(s.name).startsWith(DEFAULT_SERVER);
 const isAllowedServer = (s: MirrorServer) =>
@@ -226,13 +233,15 @@ export function VideoPlayer({
 
     if (base.length === 0) return base;
 
-    // Batasi ke vastads + abyss. Kalau upstream mengganti nama server,
+    // Batasi ke sumber yang sudah dipilih. Kalau upstream mengganti nama server,
     // tampilkan semua supaya episode tetap bisa ditonton.
     const allowed = base.filter(isAllowedServer);
     const list = allowed.length > 0 ? allowed : base;
 
-    // Abyss dipakai sebagai server default, jadi selalu tampil paling depan.
-    return [...list].sort((a, b) => Number(isAbyss(b)) - Number(isAbyss(a)));
+    // Animekompi dipakai sebagai server default, jadi selalu tampil paling depan.
+    return [...list].sort(
+      (a, b) => Number(isDefaultServer(b)) - Number(isDefaultServer(a)) || Number(isAbyss(b)) - Number(isAbyss(a))
+    );
   }, [servers, defaultEmbed]);
 
   const playable = useMemo(
@@ -306,7 +315,7 @@ export function VideoPlayer({
     [playable, effectiveServers]
   );
 
-  // 1) Server default: Abyss kalau tersedia, kalau tidak server pertama yang bisa diputar.
+  // 1) Server default: Animekompi kalau tersedia, kalau tidak server pertama yang bisa diputar.
   //    Tidak ada lagi pengukuran/balapan kecepatan antar server.
   useEffect(() => {
     manualRef.current = false;

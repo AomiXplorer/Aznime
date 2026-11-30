@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as cheerio from 'cheerio';
 import { UpstreamError } from './scraper/utils';
+import type { MirrorServer } from './scraper/types';
 
 const execFileAsync = promisify(execFile);
 
@@ -260,6 +261,99 @@ export async function searchSanka(query: string, page = 1): Promise<SankaAnimeCa
 }
 
 export type SankaSource = 'samehadaku';
+
+interface AnimekompiSearchItem {
+  title?: string;
+  slug?: string;
+  alt_title?: string | null;
+  altTitles?: string | null;
+}
+
+interface AnimekompiDetail {
+  title?: string;
+  episodes?: Array<{
+    num?: string | number;
+    episode?: string | number;
+    slug?: string;
+  }>;
+}
+
+interface AnimekompiEpisode {
+  mirrors?: Array<{
+    name?: string;
+    url?: string;
+    type?: string;
+    quality?: string | null;
+  }>;
+}
+
+function normalizeAnimekompiTitle(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Cari mirror Animekompi untuk judul dan nomor episode yang sama persis.
+ * Provider yang diketahui menolak iframe atau membuka pop-up tidak ditampilkan.
+ */
+export async function getAnimekompiMirrors(
+  seriesTitle: string,
+  episodeNumber: string | number | null | undefined
+): Promise<MirrorServer[]> {
+  const title = normalizeAnimekompiTitle(seriesTitle);
+  const number = Number.parseFloat(String(episodeNumber ?? ''));
+  if (!title || !Number.isFinite(number)) return [];
+
+  try {
+    const results = await getData<AnimekompiSearchItem[]>(
+      `/anime/animekompi/search?q=${encodeURIComponent(seriesTitle)}`,
+      300
+    );
+    const match = results.find((item) => {
+      if (!item?.slug) return false;
+      return [item.title, item.alt_title, item.altTitles]
+        .some((candidate) => typeof candidate === 'string' && normalizeAnimekompiTitle(candidate) === title);
+    });
+    if (!match?.slug) return [];
+
+    const detail = await getData<AnimekompiDetail>(
+      `/anime/animekompi/detail/${encodeURIComponent(match.slug)}`,
+      300
+    );
+    const episode = detail.episodes?.find((item) => {
+      const candidate = Number.parseFloat(String(item.num ?? item.episode ?? ''));
+      return Number.isFinite(candidate) && candidate === number && Boolean(item.slug);
+    });
+    if (!episode?.slug) return [];
+
+    const stream = await getData<AnimekompiEpisode>(
+      `/anime/animekompi/episode/${encodeURIComponent(episode.slug)}`,
+      120
+    );
+    return (stream.mirrors || []).flatMap((mirror) => {
+      const url = mirror.url?.trim();
+      const name = mirror.name?.trim() || '';
+      if (!url || !/^https:\/\//i.test(url)) return [];
+
+      // Blogger and Abyss are the two iframe hosts retained for this source.
+      const host = new URL(url).hostname.toLowerCase();
+      if (host !== 'www.blogger.com' && host !== 'player.abyssplayer.com') return [];
+      return [{
+        name: `Animekompi · ${name || host}`,
+        available: true,
+        type: 'iframe' as const,
+        url,
+      }];
+    });
+  } catch {
+    // Animekompi melengkapi player; gangguan upstream tidak memblokir episode utama.
+    return [];
+  }
+}
 
 function sourcePath(source?: SankaSource): string {
   return source ? `/anime/${source}` : '/anime';

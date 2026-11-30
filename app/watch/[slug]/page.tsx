@@ -20,6 +20,7 @@ import {
   malzToEpisodeSummary,
   type MalzEpisode,
 } from '@/lib/malz';
+import { getAnimekompiMirrors } from '@/lib/sanka';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { EpisodeList } from '@/components/EpisodeList';
 import { MalzEpisodeList } from '@/components/MalzEpisodeList';
@@ -167,7 +168,11 @@ async function buildMalzWatch(episodeId: string): Promise<MalzWatchData> {
     totalEpisodes,
     ...firstPage.items.map((item) => Number.parseFloat(item.episode) || 0)
   );
-  const servers = proxiedVideoMirrors(malzServersToMirrors(stream.servers));
+  const animekompiServers = await getAnimekompiMirrors(detail?.anime.judul || '', episode.episode);
+  const servers = [
+    ...animekompiServers,
+    ...proxiedVideoMirrors(malzServersToMirrors(stream.servers)),
+  ].filter((server, index, list) => list.findIndex((item) => item.url === server.url) === index);
   const firstDirect = servers.find((server) => server.type === 'video' || server.type === 'hls');
   const posterTitle = cleanEpisodeTitle(detail?.anime.judul || 'Anime');
   const seriesPoster = detail ? malzToCard(detail.anime).poster : null;
@@ -409,6 +414,12 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
     seriesDetail?.episodes?.find((ep) => ep.slug === decodedSlug)?.number ||
     null;
 
+  const animekompiServers = await getAnimekompiMirrors(seriesTitle, episodeNumber);
+  const watchServers = [
+    ...animekompiServers,
+    ...episode.servers,
+  ].filter((server, index, list) => list.findIndex((item) => item.url === server.url) === index);
+
   const episodes = seriesDetail?.episodes ?? [];
   const currentIdx = episodes.findIndex((ep) => ep.slug === decodedSlug || ep.url === episode.url);
   // Daftar episode dari sumber urut dari yang terbaru, jadi index + 1 lebih lama.
@@ -462,7 +473,7 @@ export default async function WatchEpisodePage({ params }: WatchPageProps) {
             <VideoPlayer
               key={decodedSlug}
               title={cleanTitle}
-              servers={episode.servers}
+              servers={watchServers}
               defaultEmbed={episode.defaultEmbed}
               episodes={episodes.map((item) => ({
                 title: item.title,
