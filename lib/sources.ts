@@ -7,6 +7,7 @@ import type {
 import { getListMode } from './scraper/anime';
 import { search as searchHidori } from './scraper/search';
 import {
+  getMalzCompleted,
   getMalzHome,
   getMalzRecent,
   getMalzSearch,
@@ -589,36 +590,39 @@ export function malzRankingWithoutHidori(
 }
 
 export interface MalzPopularRanking {
-  /** Anime ongoing dari home Sanka. */
+  /** Daftar top 10 Sanka, ditambah ongoing dari home jika masih kurang. */
   trending: PopularAnimeItem[];
-  /** Anime yang sudah selesai dari home Sanka. */
+  /** Daftar tamat Sanka, ditambah completed dari home jika masih kurang. */
   favorite: PopularAnimeItem[];
-  /** Rilisan terbaru dari daftar ongoing Sanka. */
+  /** Episode terbaru Sanka, ditambah ongoing dari home jika masih kurang. */
   mostViewed: PopularAnimeItem[];
 }
 
 /**
- * Tiga kelompok beranda diambil dari home Sanka. API tidak mengembalikan
- * hitungan views/favorit di endpoint ini, jadi kelompok diberi nama sesuai
- * status dan urutan rilis; judul yang sudah ada di Hidori atau duplikat
- * antarhasil tetap dibuang sebelum ditampilkan.
+ * Tiap tab memakai feed Sanka yang berbeda. Tab populer memakai top 10,
+ * tamat memakai katalog completed, dan terbaru memakai feed episode terbaru.
+ * Home Otakudesu dipakai sebagai isi tambahan saja, tetap dibersihkan dari
+ * clone Hidori maupun judul yang sudah masuk dari feed Samehadaku.
  */
 export async function getMalzPopularRanking(
   limit = 5,
   hidoriIndex: Set<string> = new Set()
 ): Promise<MalzPopularRanking> {
-  const home = await getMalzHome(100).catch(() => ({
-    items: [] as MalzAnime[],
-    ongoing: [] as MalzAnime[],
-    completed: [] as MalzAnime[],
-  }));
-  const ongoing = home.ongoing || [];
-  const completed = home.completed || [];
+  const [home, top10, recent, completed] = await Promise.all([
+    getMalzHome(100).catch(() => ({ items: [], ongoing: [], completed: [] } as {
+      items: MalzAnime[];
+      ongoing: MalzAnime[];
+      completed: MalzAnime[];
+    })),
+    getMalzTrending(100).catch(() => []),
+    getMalzRecent(100).catch(() => []),
+    getMalzCompleted(100).catch(() => []),
+  ]);
 
   return {
-    trending: malzRankingWithoutHidori(ongoing, hidoriIndex, limit),
-    favorite: malzRankingWithoutHidori(completed, hidoriIndex, limit),
-    mostViewed: malzRankingWithoutHidori(ongoing, hidoriIndex, limit),
+    trending: malzRankingWithoutHidori([...top10, ...(home.ongoing || [])], hidoriIndex, limit),
+    favorite: malzRankingWithoutHidori([...completed, ...(home.completed || [])], hidoriIndex, limit),
+    mostViewed: malzRankingWithoutHidori([...recent, ...(home.ongoing || [])], hidoriIndex, limit),
   };
 }
 

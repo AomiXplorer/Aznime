@@ -11,10 +11,13 @@ import {
   getSankaAnime,
   getSankaEpisode,
   getSankaHome,
+  getSankaSamehadakuCompleted,
+  getSankaSamehadakuHome,
   getSankaServer,
   SANKA_API_BASE_URL,
   searchSanka,
   type SankaAnimeCard,
+  type SankaSource,
 } from './sanka';
 
 export const MALZ_BASE_URL = SANKA_API_BASE_URL;
@@ -27,7 +30,10 @@ export const MALZ_EPISODE_SLUG_PATTERN = /^(?:sanka|anisail)-ep-(.+)-episode-(\d
 export const MALZ_READABLE_EPISODE_SLUG_PATTERN = /^(.+)-episode-(\d+(?:\.\d+)?)$/i;
 
 export function malzAnimeSlug(id: string, title?: string | null): string {
-  const sourceSlug = id.trim().toLowerCase();
+  const cleanId = id.trim().toLowerCase();
+  const sourceSlug = cleanId.startsWith('samehadaku--')
+    ? `shd--${cleanId.slice('samehadaku--'.length)}`
+    : cleanId;
   const titleSlug = title ? slugifyMalzTitle(title) : '';
   return `sanka-${sourceSlug || titleSlug}`;
 }
@@ -61,7 +67,16 @@ export function malzEpisodeSlug(
 
 export function malzAnimeIdFromSlug(slug: string): string | null {
   const match = decodeURIComponent(slug).match(MALZ_ANIME_SLUG_PATTERN);
-  return match ? match[1] : null;
+  if (!match) return null;
+  return match[1].startsWith('shd--') ? `samehadaku--${match[1].slice('shd--'.length)}` : match[1];
+}
+
+function malzSourceFromId(id: string): SankaSource | undefined {
+  return id.startsWith('samehadaku--') ? 'samehadaku' : undefined;
+}
+
+function malzSourceSlug(id: string): string {
+  return malzSourceFromId(id) ? id.slice('samehadaku--'.length) : id;
 }
 
 const MALZ_ANIME_SLUG_CACHE_PREFIX = 'malz:anime-slug:';
@@ -133,7 +148,11 @@ export async function resolveMalzAnimeId(slug: string): Promise<string | null> {
 export function malzEpisodeIdFromSlug(slug: string): string | null {
   const decoded = decodeURIComponent(slug);
   const match = decoded.match(MALZ_EPISODE_SLUG_PATTERN);
-  return match ? `${match[1]}#${match[2]}` : null;
+  if (!match) return null;
+  const sourceSlug = match[1].startsWith('shd--')
+    ? `samehadaku--${match[1].slice('shd--'.length)}`
+    : match[1];
+  return `${sourceSlug}#${match[2]}`;
 }
 
 export function malzReadableEpisodeFromSlug(
@@ -336,7 +355,8 @@ function cleanSankaTitle(title: string): string {
 }
 
 function fromSankaCard(item: SankaAnimeCard): MalzAnime {
-  const id = item.animeId.trim();
+  const sourceId = item.animeId.trim();
+  const id = item.source === 'samehadaku' ? `samehadaku--${sourceId}` : sourceId;
   const title = cleanSankaTitle(item.title);
   if (!id || !title) throw new UpstreamError('Data anime Sanka tidak memiliki judul atau slug', { status: 502 });
   return {
@@ -431,12 +451,14 @@ function malzPoster(anime: MalzAnime): string | null {
 }
 
 export function malzToCard(anime: MalzAnime): AnimeCardItem {
+  const source = malzSourceFromId(anime.id);
+  const sourceSlug = malzSourceSlug(anime.id);
   return {
     postId: anime.id,
     title: anime.judul.trim(),
     seriesTitle: anime.judul.trim(),
     slug: malzAnimeSlug(anime.id, anime.judul),
-    url: `${MALZ_BASE_URL}/anime/anime/${encodeURIComponent(anime.id)}`,
+    url: `${MALZ_BASE_URL}${source ? `/anime/${source}` : '/anime'}/anime/${encodeURIComponent(sourceSlug)}`,
     kind: 'anime',
     poster: malzPoster(anime),
     type: anime.tipe ? malzTypeLabel(anime.tipe) : null,
@@ -564,13 +586,27 @@ export async function getMalzHome(limit = 40): Promise<MalzEnvelope> {
 }
 
 export async function getMalzRecent(limit = 60): Promise<MalzAnime[]> {
-  const data = await getSankaHome();
-  return uniqueAnime(data.ongoing.map(fromSankaCard), limit);
+  const [recent, home] = await Promise.all([
+    getSankaSamehadakuHome().then((data) => data.recent).catch(() => []),
+    getSankaHome().catch(() => ({ ongoing: [] as SankaAnimeCard[], completed: [] as SankaAnimeCard[] })),
+  ]);
+  return uniqueAnime([...recent, ...home.ongoing].map(fromSankaCard), limit);
 }
 
 export async function getMalzTrending(limit = 60): Promise<MalzAnime[]> {
-  const data = await getSankaHome();
-  return uniqueAnime([...data.ongoing, ...data.completed].map(fromSankaCard), limit);
+  const [home, sankaHome] = await Promise.all([
+    getSankaSamehadakuHome().then((data) => data.top10).catch(() => []),
+    getSankaHome().catch(() => ({ ongoing: [] as SankaAnimeCard[], completed: [] as SankaAnimeCard[] })),
+  ]);
+  return uniqueAnime([...home, ...sankaHome.ongoing].map(fromSankaCard), limit);
+}
+
+export async function getMalzCompleted(limit = 60): Promise<MalzAnime[]> {
+  const [completed, home] = await Promise.all([
+    getSankaSamehadakuCompleted(1).catch(() => []),
+    getSankaHome().catch(() => ({ ongoing: [] as SankaAnimeCard[], completed: [] as SankaAnimeCard[] })),
+  ]);
+  return uniqueAnime([...completed, ...home.completed].map(fromSankaCard), limit);
 }
 
 export async function getMalzSearch(
@@ -589,7 +625,9 @@ export async function getMalzSearch(
 export async function getMalzDetail(id: string): Promise<MalzDetailPayload> {
   const clean = id.trim();
   if (!clean || clean.length > 200) throw new UpstreamError('Slug seri Sanka tidak valid', { status: 400 });
-  const detail = await getSankaAnime(clean);
+  const source = malzSourceFromId(clean);
+  const sourceSlug = malzSourceSlug(clean);
+  const detail = await getSankaAnime(sourceSlug, source);
   const synopsis = typeof detail.synopsis === 'string'
     ? detail.synopsis
     : (detail.synopsis?.paragraphs || [])
@@ -685,7 +723,8 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
   if (!listing?.sourceSlug) {
     throw new UpstreamError('Episode tidak ditemukan di Sanka API', { status: 404 });
   }
-  const data = await getSankaEpisode(listing.sourceSlug);
+  const source = malzSourceFromId(slug);
+  const data = await getSankaEpisode(listing.sourceSlug, source);
   const activeNumber = number;
   const episode: MalzEpisode = {
     id: `${slug}#${activeNumber}`,
@@ -720,7 +759,7 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
     .filter((candidate) => /filedon|blogspot|blogger|yourupload|vidhide|mega/i.test(candidate.title || ''))
     .slice(0, 8);
   const resolvedServers = await Promise.all(playableCandidates.map(async (candidate) => {
-    const link = (candidate.embed || (await getSankaServer(candidate.serverId || '').catch(() => '')))
+    const link = (candidate.embed || (await getSankaServer(candidate.serverId || '', source).catch(() => '')))
       .replace(/&#0*38;|&amp;/gi, '&');
     try {
       const parsed = new URL(link);

@@ -18,6 +18,7 @@ export interface SankaAnimeCard {
   type?: string;
   episodeId?: string;
   date?: string;
+  source?: 'samehadaku';
 }
 
 export interface SankaAnimeDetail {
@@ -204,6 +205,39 @@ export async function getSankaHome(): Promise<{ ongoing: SankaAnimeCard[]; compl
   };
 }
 
+export interface SankaSamehadakuHome {
+  recent: SankaAnimeCard[];
+  top10: SankaAnimeCard[];
+}
+
+function samehadakuCards(items: SankaAnimeCard[] | undefined): SankaAnimeCard[] {
+  return (items || [])
+    .filter((item) => Boolean(
+      item?.title?.trim() && item?.animeId?.trim() && /^[a-z0-9][a-z0-9-]*$/i.test(item.animeId.trim())
+    ))
+    .map((item) => ({ ...item, source: 'samehadaku' }));
+}
+
+export async function getSankaSamehadakuHome(): Promise<SankaSamehadakuHome> {
+  const data = await getData<{
+    recent?: { animeList?: SankaAnimeCard[] };
+    top10?: { animeList?: SankaAnimeCard[] };
+  }>('/anime/samehadaku/home', 300);
+  return {
+    recent: samehadakuCards(data.recent?.animeList),
+    top10: samehadakuCards(data.top10?.animeList),
+  };
+}
+
+export async function getSankaSamehadakuCompleted(page = 1): Promise<SankaAnimeCard[]> {
+  const safePage = Math.max(1, Math.min(100, Math.trunc(page) || 1));
+  const data = await getData<{ animeList?: SankaAnimeCard[] }>(
+    `/anime/samehadaku/completed?page=${safePage}`,
+    300
+  );
+  return samehadakuCards(data.animeList);
+}
+
 export async function searchSanka(query: string, page = 1): Promise<SankaAnimeCard[]> {
   const term = query.trim();
   if (!term) return [];
@@ -225,13 +259,20 @@ export async function searchSanka(query: string, page = 1): Promise<SankaAnimeCa
   return (data.animeList || []).filter((item) => Boolean(item?.title?.trim() && item?.animeId?.trim()));
 }
 
-export async function getSankaAnime(slug: string): Promise<SankaAnimeDetail> {
+export type SankaSource = 'samehadaku';
+
+function sourcePath(source?: SankaSource): string {
+  return source ? `/anime/${source}` : '/anime';
+}
+
+export async function getSankaAnime(slug: string, source?: SankaSource): Promise<SankaAnimeDetail> {
   // This record is confirmed by Sanka search but its detail route repeatedly
   // returns HTTP 500/404. Avoid waiting on that broken endpoint for a known ID.
-  if (slug.toLowerCase() === 'clanad-subtitle-indonesia') return clannadDetailFallback;
+  if (!source && slug.toLowerCase() === 'clanad-subtitle-indonesia') return clannadDetailFallback;
   try {
-    return await getData<SankaAnimeDetail>(`/anime/anime/${encodeURIComponent(slug)}`, 600);
+    return await getData<SankaAnimeDetail>(`${sourcePath(source)}/anime/${encodeURIComponent(slug)}`, 600);
   } catch (apiError) {
+    if (source) throw apiError;
     try {
       return await getOtakudesuAnime(slug);
     } catch {
@@ -327,7 +368,7 @@ async function getOtakudesuAnime(slug: string): Promise<SankaAnimeDetail> {
   };
 }
 
-export async function getSankaEpisode(slug: string): Promise<SankaEpisodeDetail> {
+export async function getSankaEpisode(slug: string, source?: SankaSource): Promise<SankaEpisodeDetail> {
   const match = slug.toLowerCase().match(/^cldn-episode-(\d+)-sub-indo$/);
   const embedId = match ? clannadYourUploadEmbeds[Number(match[1])] : null;
   if (match && embedId) {
@@ -347,7 +388,7 @@ export async function getSankaEpisode(slug: string): Promise<SankaEpisodeDetail>
     };
   }
   try {
-    return await getData<SankaEpisodeDetail>(`/anime/episode/${encodeURIComponent(slug)}`, 120);
+    return await getData<SankaEpisodeDetail>(`${sourcePath(source)}/episode/${encodeURIComponent(slug)}`, 120);
   } catch (apiError) {
     throw apiError;
   }
@@ -362,7 +403,7 @@ const clannadYourUploadEmbeds: Record<number, string> = {
   21: 'YhglGQ1UJTDo', 22: '7b6X6S42608a', 23: '7J1DgEqBG32U',
 };
 
-export async function getSankaServer(serverId: string): Promise<string> {
-  const data = await getData<{ url?: string }>(`/anime/server/${encodeURIComponent(serverId)}`, 120);
+export async function getSankaServer(serverId: string, source?: SankaSource): Promise<string> {
+  const data = await getData<{ url?: string }>(`${sourcePath(source)}/server/${encodeURIComponent(serverId)}`, 120);
   return data.url || '';
 }
