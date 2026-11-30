@@ -52,10 +52,10 @@ interface VideoPlayerProps {
   };
 }
 
-/** Sumber yang sudah dipilih untuk pemutar: Animekompi, Vastads, dan Abyss. */
-const ALLOWED_SERVERS = ['animekompi', 'vastads', 'abyss'] as const;
-/** Animekompi diprioritaskan saat tersedia. */
-const DEFAULT_SERVER = 'animekompi';
+/** Mirror yang telah dipilih untuk pemutar minim iklan. */
+const ALLOWED_SERVERS = ['vastads', 'abyss'] as const;
+/** Abyss menjadi pilihan pertama; varian 720p didahulukan dari 360p. */
+const DEFAULT_SERVER = 'abyss';
 /** Jika server terpilih belum selesai dimuat sampai batas ini, pindah ke cadangan. */
 const STALL_MS = 12000;
 /** Kunci localStorage untuk preferensi theater. */
@@ -74,9 +74,18 @@ const isAbyss = (s: MirrorServer) => {
   }
 };
 
-const isDefaultServer = (s: MirrorServer) => normalizeServerName(s.name).startsWith(DEFAULT_SERVER);
+function abyssQualityRank(server: MirrorServer): number {
+  if (!isAbyss(server)) return 2;
+  const label = `${server.name} ${server.url || ''}`;
+  if (/\b720\s*p\b/i.test(label)) return 0;
+  if (/\b360\s*p\b/i.test(label)) return 1;
+  return 2;
+}
+
+const isDefaultServer = (s: MirrorServer) =>
+  DEFAULT_SERVER === 'abyss' ? isAbyss(s) : normalizeServerName(s.name).startsWith(DEFAULT_SERVER);
 const isAllowedServer = (s: MirrorServer) =>
-  ALLOWED_SERVERS.some((name) => normalizeServerName(s.name).startsWith(name));
+  isAbyss(s) || ALLOWED_SERVERS.some((name) => normalizeServerName(s.name).startsWith(name));
 
 function displayServerName(server: MirrorServer): string {
   if (isVastads(server)) return 'Vastads';
@@ -274,9 +283,11 @@ export function VideoPlayer({
     const allowed = base.filter(isAllowedServer);
     const list = allowed.length > 0 ? allowed : base;
 
-    // Animekompi dipakai sebagai server default, jadi selalu tampil paling depan.
+    // Abyss 720p menjadi default dan Abyss 360p menjadi pilihan cadangan.
     return [...list].sort(
-      (a, b) => Number(isDefaultServer(b)) - Number(isDefaultServer(a)) || Number(isAbyss(b)) - Number(isAbyss(a))
+      (a, b) =>
+        Number(isDefaultServer(b)) - Number(isDefaultServer(a)) ||
+        abyssQualityRank(a) - abyssQualityRank(b)
     );
   }, [servers, defaultEmbed, animekompiServers]);
 
@@ -351,7 +362,7 @@ export function VideoPlayer({
     [playable, effectiveServers]
   );
 
-  // 1) Server default: Animekompi kalau tersedia, kalau tidak server pertama yang bisa diputar.
+  // 1) Server default: Abyss 720p, lalu Abyss 360p, kalau tersedia.
   //    Tidak ada lagi pengukuran/balapan kecepatan antar server.
   useEffect(() => {
     manualRef.current = false;
