@@ -447,6 +447,9 @@ function malzPoster(anime: MalzAnime): string | null {
   if (raw && isBlockedPosterHost(raw)) {
     return posterUrlWithTitleFallback(raw, anime.judul.trim(), malzSinonimList(anime)[0] || null);
   }
+  if (raw && malzSourceFromId(anime.id) === 'samehadaku') {
+    return posterUrlWithTitleFallback(raw, anime.judul.trim(), malzSinonimList(anime)[0] || null);
+  }
   return malzImageUrl(anime.poster) || malzImageUrl(anime.cover);
 }
 

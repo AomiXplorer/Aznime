@@ -64,6 +64,16 @@ function komikuProxyUrl(url: URL): URL | null {
   proxied.hostname = host;
   return proxied;
 }
+
+function samehadakuProxyUrl(url: URL): URL | null {
+  if (url.hostname.toLowerCase() !== 'v2.samehadaku.how') return null;
+  const proxied = new URL(url.toString());
+  proxied.hostname = 'v2-samehadaku-how.translate.goog';
+  proxied.searchParams.set('_x_tr_sl', 'auto');
+  proxied.searchParams.set('_x_tr_tl', 'en');
+  proxied.searchParams.set('_x_tr_hl', 'en');
+  return proxied;
+}
 /* Sampul webtoon menolak hotlink: 403 tanpa Referer m.webtoons.com. */
 const WEBTOON_HOSTS = new Set(['webtoon-phinf.pstatic.net']);
 /* Sampul MangaSusuku (bagian /manhwa18). Halaman chapternya TIDAK lewat sini:
@@ -194,7 +204,11 @@ async function fetchUpstream(target: { url: URL; upstream: Upstream }) {
   const direct = await fetchDirect(target.url, target.upstream);
   if (isImageResponse(direct)) return direct;
 
-  const proxied = target.upstream === 'komiku' ? komikuProxyUrl(target.url) : null;
+  const proxied = target.upstream === 'komiku'
+    ? komikuProxyUrl(target.url)
+    : target.upstream === 'samehadaku'
+      ? samehadakuProxyUrl(target.url)
+      : null;
   if (!proxied) return direct;
 
   const viaProxy = await fetchDirect(proxied, target.upstream, true);
