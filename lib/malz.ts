@@ -716,15 +716,15 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
     .filter((server) => server.serverId || server.embed)
     .sort((a, b) => a.priority - b.priority || qualityWeight(b.quality) - qualityWeight(a.quality));
 
-  const servers: MalzServer[] = [];
-  for (const candidate of candidates.slice(0, 8)) {
-    if (!/filedon|blogspot|blogger|yourupload|vidhide|mega/i.test(candidate.title || '')) continue;
+  const playableCandidates = candidates
+    .filter((candidate) => /filedon|blogspot|blogger|yourupload|vidhide|mega/i.test(candidate.title || ''))
+    .slice(0, 8);
+  const resolvedServers = await Promise.all(playableCandidates.map(async (candidate) => {
     const link = (candidate.embed || (await getSankaServer(candidate.serverId || '').catch(() => '')))
       .replace(/&#0*38;|&amp;/gi, '&');
-    let host = '';
     try {
       const parsed = new URL(link);
-      host = parsed.hostname.toLowerCase();
+      const host = parsed.hostname.toLowerCase();
       const allowed =
         host === 'filedon.co' ||
         host.endsWith('.filedon.co') ||
@@ -737,11 +737,21 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
         host.endsWith('.vidhide.com') ||
         host === 'odvidhide.com' ||
         host.endsWith('.odvidhide.com');
-      if (!allowed || parsed.protocol !== 'https:' || parsed.username || parsed.password || servers.some((server) => server.host === host)) continue;
+      if (!allowed || parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+      return { candidate, link, host };
     } catch {
-      continue;
+      return null;
     }
-    servers.push({
+  }));
+  const seenLinks = new Set<string>();
+  const servers: MalzServer[] = resolvedServers
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+    .filter(({ link }) => {
+      if (seenLinks.has(link)) return false;
+      seenLinks.add(link);
+      return true;
+    })
+    .map(({ candidate, link, host }) => ({
       id: candidate.serverId || candidate.embed || 'sanka-embed',
       nama: candidate.title?.trim() || 'Embed',
       tipe: 'embed',
@@ -751,9 +761,7 @@ export async function getMalzStream(episodeId: string): Promise<MalzStreamPayloa
       host,
       perlu_browser: true,
       format: 'iframe',
-    });
-    if (servers.length >= 2) break;
-  }
+    }));
   return {
     episode,
     berikutnya: null,
