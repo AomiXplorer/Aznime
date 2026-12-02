@@ -4,7 +4,7 @@ export type LinkKind = 'anime' | 'episode';
  * Sumber data: Hidori (utama), arsip Malz (pelengkap judul lama), atau Nekopoi
  * (konten 18+, hanya dipakai halaman /hentai).
  */
-export type AnimeSource = 'hidori' | 'malz' | 'anisail' | 'nekopoi';
+export type AnimeSource = 'hidori' | 'malz' | 'anisail' | 'otakudesu' | 'nekopoi';
 
 export interface AnimeCardItem {
   postId: string | null;

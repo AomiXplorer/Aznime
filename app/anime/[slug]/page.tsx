@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getDetail, UpstreamError } from '@/lib/scraper';
+import { getDetail, getOtakudesuDetail, isOtakudesuAnimeSlug, UpstreamError } from '@/lib/scraper';
 import {
   getMalzDetail,
   getMalzEpisodes,
@@ -288,11 +288,87 @@ async function malzMetadata(id: string): Promise<Metadata> {
   }
 }
 
+async function buildOtakudesuDetail(slug: string): Promise<AnimeDetailView> {
+  const detail = await getOtakudesuDetail(slug);
+  const firstEpisode = detail.episodes.length > 0 ? detail.episodes[detail.episodes.length - 1] : null;
+  const latestEpisode = detail.episodes.length > 0 ? detail.episodes[0] : null;
+  const canonicalSlug = detail.slug || slug;
+
+  return {
+    title: detail.title,
+    altTitle: detail.altTitle,
+    poster: detail.poster,
+    posterUnoptimized: true,
+    rating: detail.rating,
+    synopsis: detail.synopsis,
+    info: detail.info,
+    genres: detail.genres.map((genre) => ({ name: genre.name, slug: genre.slug })),
+    totalEpisodes: Math.max(
+      detail.totalEpisodes || 0,
+      ...detail.episodes.map(episodeNumberValue)
+    ),
+    startEpisode: firstEpisode,
+    latestEpisode,
+    trailer: null,
+    banner: null,
+    deferTrailer: true,
+    downloadBoxes: detail.batchDownloads,
+    recommendations: detail.recommendations,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'TVSeries',
+      '@id': `${absoluteUrl(`/anime/${encodeURIComponent(canonicalSlug)}`)}#tvseries`,
+      name: detail.title,
+      alternateName: detail.altTitle || undefined,
+      description: detail.synopsis || undefined,
+      image: detail.poster ? absoluteUrl(detail.poster) : undefined,
+      url: absoluteUrl(`/anime/${encodeURIComponent(canonicalSlug)}`),
+      inLanguage: 'id-ID',
+      genre: detail.genres.map((genre) => genre.name),
+      numberOfEpisodes: detail.totalEpisodes || undefined,
+      publisher: { '@id': organizationId() },
+    },
+    episodesSlot: <EpisodeList episodes={detail.episodes} />,
+  };
+}
+
+async function otakudesuMetadata(slug: string): Promise<Metadata> {
+  try {
+    const detail = await getOtakudesuDetail(slug);
+    if (!detail.title) notFound();
+    const description = detail.synopsis
+      ? detail.synopsis.slice(0, 155).trim()
+      : `Tonton ${detail.title} subtitle Indonesia lengkap di Aznime.`;
+    const canonical = `/anime/${encodeURIComponent(detail.slug || slug)}`;
+    return {
+      title: detail.title,
+      description,
+      alternates: { canonical },
+      openGraph: {
+        type: 'video.tv_show',
+        title: `${detail.title} | Aznime`,
+        description,
+        images: detail.poster ? [{ url: detail.poster, alt: detail.title }] : undefined,
+      },
+      twitter: {
+        card: 'summary_large_image',
+        title: `${detail.title} | Aznime`,
+        description,
+        images: detail.poster ? [detail.poster] : undefined,
+      },
+    };
+  } catch (err) {
+    if (err instanceof UpstreamError && err.isNotFound) notFound();
+    return { title: 'Detail anime', robots: { index: false, follow: true } };
+  }
+}
+
 export async function generateMetadata({ params }: AnimeDetailPageProps): Promise<Metadata> {
   const { slug } = await params;
   const decodedSlug = decodeURIComponent(slug);
   const malzId = malzAnimeIdFromSlug(decodedSlug);
 
+  if (isOtakudesuAnimeSlug(decodedSlug)) return otakudesuMetadata(decodedSlug);
   if (malzId) return malzMetadata(malzId);
 
   if (!/-subtitle-indonesia$/i.test(decodedSlug)) {
@@ -357,6 +433,26 @@ export default async function AnimeDetailPage({ params }: AnimeDetailPageProps) 
       />
     );
   };
+
+  if (isOtakudesuAnimeSlug(decodedSlug)) {
+    try {
+      const view = await buildOtakudesuDetail(decodedSlug);
+      return (
+        <AnimeDetailLayout
+          {...view}
+          favoriteSlot={<FavoriteButton animeId={decodedSlug} title={view.title} poster={view.poster} />}
+        />
+      );
+    } catch (err) {
+      if (err instanceof UpstreamError && err.isNotFound) notFound();
+      const message = err instanceof Error ? err.message : 'Gagal memuat detail anime dari Otakudesu.';
+      return (
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+          <ErrorState title="Gagal memuat detail anime" message={message} />
+        </div>
+      );
+    }
+  }
 
   if (malzId) {
     try {

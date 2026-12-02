@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getDetail, getEpisode, UpstreamError } from '@/lib/scraper';
+import { getDetail, getEpisode, getOtakudesuDetail, getOtakudesuEpisode, isOtakudesuEpisodeSlug, UpstreamError } from '@/lib/scraper';
 import type { EpisodeNavLink, EpisodeSummary } from '@/lib/scraper/types';
 import { cleanEpisodeTitle, episodeNumberFromTitle } from '@/lib/episode-format';
 import {
@@ -205,6 +205,23 @@ export async function generateMetadata({ params }: WatchPageProps): Promise<Meta
   const readable = malzReadableEpisodeFromSlug(decodedSlug);
   const malzEpisodeId = malzEpisodeIdFromSlug(decodedSlug);
 
+  if (isOtakudesuEpisodeSlug(decodedSlug)) {
+    try {
+      const ep = await getOtakudesuEpisode(decodedSlug);
+      if (!ep.title) notFound();
+      const description = `Nonton streaming ${ep.title} subtitle Indonesia di Aznime. Pilih server yang tersedia dan tautan unduhan per resolusi.`;
+      return {
+        title: ep.title,
+        description,
+        alternates: { canonical: `/watch/${encodeURIComponent(decodedSlug)}` },
+        ...socialMeta(ep.title, description),
+      };
+    } catch (err) {
+      if (err instanceof UpstreamError && err.isNotFound) notFound();
+      return { title: 'Nonton anime', robots: { index: false, follow: true } };
+    }
+  }
+
   if (malzEpisodeId || readable) {
     const label = readable
       ? `${readable.titleSlug.replace(/-/g, ' ')} Episode ${readable.number}`
@@ -319,10 +336,118 @@ async function MalzWatchPage({ episodeId }: { episodeId: string }) {
   );
 }
 
+async function OtakudesuWatchPage({ decodedSlug }: { decodedSlug: string }) {
+  let episode = null;
+  let upstreamError: string | null = null;
+  try {
+    episode = await getOtakudesuEpisode(decodedSlug);
+  } catch (err) {
+    if (err instanceof UpstreamError && err.isNotFound) {
+      notFound();
+    }
+    upstreamError = err instanceof Error ? err.message : 'Gagal memuat episode dari Otakudesu.';
+  }
+
+  if (upstreamError) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+        <ErrorState title="Gagal memuat pemutar episode" message={upstreamError} />
+      </div>
+    );
+  }
+
+  if (!episode || !episode.title) {
+    notFound();
+  }
+
+  const seriesSlug = episode.series?.slug || episode.navigation.all?.slug || null;
+  const seriesDetail = seriesSlug ? await getOtakudesuDetail(seriesSlug).catch(() => null) : null;
+  const seriesTitle = cleanEpisodeTitle(seriesDetail?.title || episode.series?.title || 'Detail seri');
+  const episodeNumber =
+    episodeNumberFromTitle(episode.title) ||
+    seriesDetail?.episodes?.find((ep) => ep.slug === decodedSlug)?.number ||
+    null;
+
+  const episodes = seriesDetail?.episodes ?? [];
+  const currentIdx = episodes.findIndex((ep) => ep.slug === decodedSlug || ep.url === episode.url);
+  const olderEpisode = currentIdx >= 0 ? episodes[currentIdx + 1] || null : null;
+  const newerEpisode = currentIdx >= 0 ? episodes[currentIdx - 1] || null : null;
+
+  const navigation = {
+    prev: toNavLink(olderEpisode) || episode.navigation.prev,
+    all: episode.navigation.all,
+    next: toNavLink(newerEpisode) || episode.navigation.next,
+  };
+
+  const season = seriesDetail?.info['Musim'] || seriesDetail?.info['Season'] || null;
+  const status = translateStatus(seriesDetail?.info['Status']);
+  const cleanTitle = cleanEpisodeTitle(episode.title);
+  const user = await getSessionUser();
+  const locked = isEpisodeLocked(episodeNumber, Boolean(user));
+
+  return (
+    <WatchLayout
+      seriesTitle={seriesTitle}
+      seriesHref={seriesSlug ? `/anime/${encodeURIComponent(seriesSlug)}` : null}
+      breadcrumbPath={`/watch/${encodeURIComponent(decodedSlug)}`}
+      title={cleanTitle}
+      meta={episodeMeta(episodeNumber, season, status)}
+      downloadBoxes={locked ? [] : episode.downloads}
+      downloadHeading="Unduh episode"
+      episodeCount={seriesDetail?.totalEpisodes ?? episodes.length}
+      episodesSlot={
+        seriesDetail && seriesDetail.episodes.length > 0 ? (
+          <EpisodeList episodes={seriesDetail.episodes} currentSlug={decodedSlug} />
+        ) : null
+      }
+      player={
+        locked ? (
+          <AuthGate
+            seriesTitle={seriesTitle}
+            episodeNumber={episodeNumber}
+            returnTo={`/watch/${encodeURIComponent(decodedSlug)}`}
+          />
+        ) : (
+          <>
+            <WatchRecorder
+              animeId={seriesSlug || decodedSlug}
+              title={seriesTitle}
+              poster={seriesDetail?.poster || null}
+              episodeNumber={episodeNumber}
+              episodeSlug={decodedSlug}
+              episodeTitle={cleanTitle}
+            />
+            <VideoPlayer
+              key={decodedSlug}
+              title={cleanTitle}
+              servers={episode.servers}
+              defaultEmbed={episode.defaultEmbed}
+              episodes={episodes.map((item) => ({
+                title: item.title,
+                slug: item.slug,
+                url: item.url,
+                number: item.number,
+              }))}
+              navigation={navigation}
+              seriesSlug={seriesSlug}
+              seriesTitle={seriesTitle}
+              poster={seriesDetail?.poster || null}
+            />
+          </>
+        )
+      }
+    />
+  );
+}
+
 export default async function WatchEpisodePage({ params }: WatchPageProps) {
   const { slug } = await params;
   const decodedSlug = decodeURIComponent(slug);
   const malzEpisodeId = malzEpisodeIdFromSlug(decodedSlug);
+
+  if (isOtakudesuEpisodeSlug(decodedSlug)) {
+    return <OtakudesuWatchPage decodedSlug={decodedSlug} />;
+  }
 
   if (malzEpisodeId) {
     return <MalzWatchPage episodeId={malzEpisodeId} />;
