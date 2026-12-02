@@ -607,7 +607,7 @@ export async function getOtakudesuEpisode(prefixedEpisodeSlug: string): Promise<
 
     let prev: EpisodeNavLink | null = null;
     let next: EpisodeNavLink | null = null;
-    let all: EpisodeNavLink | null = null;
+    let all = null as EpisodeNavLink | null;
 
     $('.flir a').each((_, a) => {
       const href = $(a).attr('href')?.trim() || '';
