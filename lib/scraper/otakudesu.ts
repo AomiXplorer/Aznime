@@ -182,20 +182,48 @@ function parseEpisodeNumber(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-async function fetchHtml(url: string): Promise<string> {
-  const res = await fetch(url, {
-    headers: DEFAULT_HEADERS,
-    signal: AbortSignal.timeout(12000),
+const OTAKUDESU_PROXY_URL = (process.env.OTAKUDESU_PROXY_URL || "").replace(/\/+$/, "");
+const OTAKUDESU_MIRRORS = [
+  OTAKUDESU_BASE_URL,
+  "https://otakudesu.cloud",
+  "https://otakudesu.best",
+];
+
+async function proxiedFetch(targetUrl: string, init?: RequestInit): Promise<Response> {
+  const finalUrl = OTAKUDESU_PROXY_URL
+    ? `${OTAKUDESU_PROXY_URL}?url=${encodeURIComponent(targetUrl)}`
+    : targetUrl;
+
+  return fetch(finalUrl, {
+    ...init,
+    headers: {
+      ...DEFAULT_HEADERS,
+      ...(init?.headers || {}),
+    },
+    signal: init?.signal || AbortSignal.timeout(12000),
   });
-  if (res.status === 404) {
-    throw new UpstreamError('Halaman Otakudesu tidak ditemukan', { status: 404 });
+}
+
+async function fetchHtml(url: string): Promise<string> {
+  let lastStatus = 502;
+
+  for (const base of OTAKUDESU_MIRRORS) {
+    const candidateUrl = url.replace(OTAKUDESU_BASE_URL, base);
+    const res = await proxiedFetch(candidateUrl);
+
+    if (res.status === 404) {
+      throw new UpstreamError("Halaman Otakudesu tidak ditemukan", { status: 404 });
+    }
+    if (res.ok) {
+      return res.text();
+    }
+    lastStatus = res.status;
+    if (res.status !== 403 && res.status < 500) break;
   }
-  if (!res.ok) {
-    throw new UpstreamError(`Gagal fetch Otakudesu (${res.status})`, {
-      status: res.status,
-    });
-  }
-  return res.text();
+
+  throw new UpstreamError(`Gagal fetch Otakudesu (${lastStatus})`, {
+    status: lastStatus,
+  });
 }
 
 export interface OngoingAnimeItem {
@@ -386,7 +414,7 @@ export async function searchOtakudesuQuick(query: string): Promise<QuickSearchIt
 
 export async function fetchOtakudesuNonce(): Promise<string | null> {
   try {
-    const res = await fetch(AJAX_URL, {
+    const res = await proxiedFetch(AJAX_URL, {
       method: 'POST',
       headers: {
         ...DEFAULT_HEADERS,
@@ -421,7 +449,7 @@ export async function resolveCleanMirrorEmbed(
       action: EMBED_ACTION,
     });
 
-    const res = await fetch(AJAX_URL, {
+    const res = await proxiedFetch(AJAX_URL, {
       method: 'POST',
       headers: {
         ...DEFAULT_HEADERS,
