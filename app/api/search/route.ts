@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { rateLimitGuard, upstreamFailure } from '@/lib/api-guard';
 import { searchComics } from '@/lib/comics';
-import { quickSearch } from '@/lib/scraper';
+import { quickSearch, searchOtakudesuQuick } from '@/lib/scraper';
 import type { PaginationInfo, QuickSearchItem } from '@/lib/scraper/types';
 import { getMalzSearch, malzToQuickItem } from '@/lib/malz';
 import { nekopoiIsHentaiItem, nekopoiToQuickItem, searchNekopoiCatalog } from '@/lib/nekopoi';
@@ -46,12 +46,18 @@ async function searchAdultQuick(query: string) {
 }
 
 async function mergeQuickResults(query: string, hidori: QuickSearchItem[]) {
-  const [index, malzItems] = await Promise.all([
+  const [index, otakudesuItems, malzItems] = await Promise.all([
     getHidoriTitleIndex(),
+    searchOtakudesuQuick(query).catch(() => []),
     getMalzSearch(query, 0, 'views').catch(() => []),
   ]);
 
-  return mergeQuickSearchResults(hidori, malzItems.map(malzToQuickItem), index, QUICK_MALZ_LIMIT);
+  return mergeQuickSearchResults(
+    hidori,
+    [...otakudesuItems, ...malzItems.map(malzToQuickItem)],
+    index,
+    QUICK_MALZ_LIMIT
+  );
 }
 
 export async function GET(req: NextRequest) {

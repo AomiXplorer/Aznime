@@ -6,6 +6,7 @@ import type {
 } from './scraper/types';
 import { getListMode } from './scraper/anime';
 import { search as searchHidori } from './scraper/search';
+import { searchOtakudesuCards } from './scraper/otakudesu';
 import {
   getMalzHome,
   getMalzRecent,
@@ -645,9 +646,15 @@ export async function searchAcrossSources(query: string, page = 1): Promise<Sear
   }
 
   const data = await searchHidori(query, page);
-  const archiveCards = page === 1 ? await searchMalzCards(query, 0) : [];
+  const [otakudesuCards, archiveCards] =
+    page === 1
+      ? await Promise.all([
+          searchOtakudesuCards(query).catch(() => []),
+          searchMalzCards(query, 0),
+        ])
+      : [[], []];
   const index = await getHidoriTitleIndex();
-  const results = mergeAnimeCards(data.results, archiveCards, index);
+  const results = mergeAnimeCards(data.results, [...otakudesuCards, ...archiveCards], index);
 
   if (data.pagination.hasNextPage) {
     return { query, pagination: data.pagination, results };
