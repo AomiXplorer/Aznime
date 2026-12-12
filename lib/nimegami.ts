@@ -1,0 +1,238 @@
+import { parseAnimeDetail, parseListing, accessPolicy, type NimegamiCard, type NimegamiDetail } from './scrapers/nimegami.mjs';
+import { UpstreamError, looksLikeChallengePage } from './scraper/utils';
+import { kvGet, kvSet } from './auth/redis';
+import { normalizeTitle } from './anime-title';
+import type { MalzAnime, MalzDetailPayload, MalzEpisode, MalzServer, MalzStreamPayload } from './malz';
+
+export const NIMEGAMI_BASE_URL = 'https://nimegami.id';
+export const NIMEGAMI_SEARCH_PAGE_SIZE = 12;
+const pending = new Map<string, Promise<unknown>>();
+const memory = new Map<string, { until: number; value: unknown }>();
+
+async function cached<T>(key: string, seconds: number, load: () => Promise<T>): Promise<T> {
+  const name = `nimegami:v1:${key}`;
+  const hit = memory.get(name);
+  if (hit && hit.until > Date.now()) return hit.value as T;
+  if (hit) memory.delete(name);
+  const inflight = pending.get(name);
+  if (inflight) return inflight as Promise<T>;
+  const task = (async () => {
+    let value: T | undefined;
+    try {
+      const saved = await kvGet(name);
+      if (saved) value = JSON.parse(saved) as T;
+    } catch {
+      // Provider cache is optional.
+    }
+    if (value === undefined) {
+      value = await load();
+      try { await kvSet(name, JSON.stringify(value), seconds); } catch { /* Optional cache. */ }
+    }
+    if (memory.size >= 150) memory.delete(memory.keys().next().value!);
+    memory.set(name, { until: Date.now() + seconds * 1000, value });
+    return value;
+  })().finally(() => pending.delete(name));
+  pending.set(name, task);
+  return task;
+}
+
+async function page(path: string): Promise<string> {
+  let url = new URL(path, NIMEGAMI_BASE_URL);
+  for (let redirects = 0; redirects < 4; redirects += 1) {
+    const policy = accessPolicy(url);
+    if (!policy.allowed) throw new UpstreamError('Rute sumber Nimegami tidak didukung', { status: 400 });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: { Accept: 'text/html,application/xml;q=0.9', 'User-Agent': 'Mozilla/5.0 (compatible; Aznime/1.0)' },
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8500),
+      });
+    } catch {
+      throw new UpstreamError('Nimegami sedang tidak dapat dihubungi', { status: 502 });
+    }
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location) throw new UpstreamError('Pengalihan Nimegami tidak valid', { status: 502 });
+      url = new URL(location, url);
+      continue;
+    }
+    if (!response.ok) throw new UpstreamError('Nimegami gagal memuat halaman', { status: response.status });
+    const html = await response.text();
+    if (html.length > 10_000_000 || looksLikeChallengePage(html)) {
+      throw new UpstreamError('Respons Nimegami tidak valid atau meminta verifikasi', { status: 502 });
+    }
+    return html;
+  }
+  throw new UpstreamError('Terlalu banyak pengalihan Nimegami', { status: 502 });
+}
+
+export function nimegamiSlug(url: string): string {
+  const parsed = new URL(url, NIMEGAMI_BASE_URL);
+  const slug = parsed.pathname.split('/').filter(Boolean);
+  if (parsed.origin !== NIMEGAMI_BASE_URL || slug.length !== 1 || !/^[a-z0-9][a-z0-9-]{0,199}$/i.test(slug[0])) {
+    throw new UpstreamError('Slug Nimegami tidak valid', { status: 400 });
+  }
+  return slug[0];
+}
+
+function baseAnime(id: string, title: string): MalzAnime {
+  return {
+    id, judul: title, sinonim: '', sinopsis: '', poster: '', cover: '', tipe: '', tahun: '',
+    hari: '', status: '', genre: '', rating: '', views: '', favorit: '', studio: '', tayang: '', selesai: '',
+  };
+}
+
+export function nimegamiCard(item: NimegamiCard): MalzAnime {
+  return {
+    ...baseAnime(nimegamiSlug(item.url), item.title),
+    poster: item.originalThumbnail || item.thumbnail || '',
+    cover: item.originalThumbnail || item.thumbnail || '',
+    tipe: item.format || '',
+    tahun: item.year || '',
+    status: item.status || '',
+    rating: item.rating == null ? '' : String(item.rating),
+  };
+}
+
+export function getNimegamiCatalog(pageNumber = 1, sort = 'updated') {
+  const number = Math.max(1, Math.trunc(pageNumber) || 1);
+  const order = ['updated', 'popular', 'rating', 'title', 'newest'].includes(sort) ? sort : 'updated';
+  return cached(`catalog:${order}:${number}`, 180, async () => {
+    const path = `/anime/?sort=${order}${number > 1 ? `&page=${number}` : ''}`;
+    const parsed = parseListing(await page(path), NIMEGAMI_BASE_URL);
+    if (!parsed.items.length && number === 1) throw new UpstreamError('Katalog Nimegami kosong', { status: 502 });
+    return { items: parsed.items.map(nimegamiCard), hasNextPage: Boolean(parsed.pagination.nextUrl), page: number };
+  });
+}
+
+function titleFromSlug(slug: string): string {
+  return slug.replace(/-sub-indo(?:-\d+)?$/, '').replace(/-/g, ' ');
+}
+
+async function sitemapSlugs(): Promise<string[]> {
+  return cached('sitemap', 3600, async () => {
+    const xml = await page('/sitemap.xml');
+    const slugs = new Set<string>();
+    for (const match of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+      try {
+        const slug = nimegamiSlug(match[1]);
+        if (/-sub-indo(?:-\d+)?$/.test(slug)) slugs.add(slug);
+      } catch { /* Non-series sitemap entries. */ }
+    }
+    if (!slugs.size) throw new UpstreamError('Indeks Nimegami kosong', { status: 502 });
+    return [...slugs];
+  });
+}
+
+async function resolveSeriesSlug(input: string): Promise<string> {
+  const clean = input.replace(/^samehadaku--/, '').replace(/^shd--/, '');
+  nimegamiSlug(`/${clean}/`);
+  if (/-sub-indo(?:-\d+)?$/.test(clean)) return clean;
+  const key = normalizeTitle(clean.replace(/-\d+$/, '').replace(/-/g, ' '));
+  const matches = (await sitemapSlugs()).filter((slug) => normalizeTitle(titleFromSlug(slug)) === key);
+  if (matches.length !== 1) throw new UpstreamError('Judul lama belum ditemukan di Nimegami', { status: 404 });
+  return matches[0];
+}
+
+export function mapNimegamiDetail(slug: string, data: NimegamiDetail): MalzDetailPayload {
+  const metadata = data.metadata;
+  const anime: MalzAnime = {
+    ...baseAnime(slug, metadata.Judul || data.title.replace(/^Nonton\s+/i, '').replace(/\s+Episode\s+\d.*$/i, '').replace(/\s+Subtitle Indonesia$/i, '')),
+    sinonim: [data.englishTitle, metadata['Judul alternatif']].filter(Boolean).join(', '),
+    sinopsis: data.synopsis || '',
+    poster: data.originalThumbnail || data.thumbnail || '',
+    cover: data.banner || data.originalThumbnail || '',
+    tipe: metadata.Tipe || '',
+    tahun: (metadata.Musim || metadata['Mulai tayang'] || '').match(/(?:19|20)\d{2}/)?.[0] || '',
+    status: metadata.Status || '',
+    genre: data.genres.map((genre) => genre.name).join(','),
+    rating: data.rating == null ? '' : String(data.rating),
+    studio: metadata.Studio || '',
+    tayang: metadata['Mulai tayang'] || '',
+    selesai: metadata['Selesai tayang'] || '',
+  };
+  const byNumber = new Map<string, MalzEpisode>();
+  for (const item of data.episodes) {
+    const number = String(item.number);
+    if (item.type !== 'episode' || !/^\d+(?:\.\d+)?$/.test(number)) continue;
+    byNumber.set(number, {
+      id: `${slug}#${number}`, id_anime: slug, episode: number,
+      judul: item.title || `Episode ${number}`, views: '', tanggal: '', gambar: '',
+    });
+  }
+  // Movie sources can describe a single feature without an episode number.
+  if (!byNumber.size && /movie|film/i.test(metadata.Tipe || '') && data.iframeSources.some((source) => source.episode == null)) {
+    byNumber.set('1', { id: `${slug}#1`, id_anime: slug, episode: '1', judul: data.title, views: '', tanggal: '', gambar: '' });
+  }
+  const episodes = [...byNumber.values()].sort((a, b) => Number(b.episode) - Number(a.episode));
+  return {
+    anime, episodes, episode_terakhir: episodes[0] || null, season: [],
+    genre: data.genres.map((genre) => ({ id: genre.name, nama: genre.name, grup: 'genre' })),
+  };
+}
+
+async function rawDetail(input: string) {
+  const slug = await resolveSeriesSlug(input.trim());
+  return cached(`detail:${slug}`, 300, async () => {
+    const parsed = parseAnimeDetail(await page(`/${slug}/`), `${NIMEGAMI_BASE_URL}/${slug}/`);
+    return { slug, parsed };
+  });
+}
+
+export async function getNimegamiDetail(input: string): Promise<MalzDetailPayload> {
+  const { slug, parsed } = await rawDetail(input);
+  return mapNimegamiDetail(slug, parsed);
+}
+
+export function nimegamiServers(data: NimegamiDetail, number: string): MalzServer[] {
+  const links = new Set<string>();
+  const movie = /movie|film/i.test(data.metadata.Tipe || '') && data.episodes.length === 0;
+  return data.iframeSources.flatMap((source, index) => {
+    if (source.episode != null && Number(source.episode) !== Number(number)) return [];
+    if (source.episodeType && source.episodeType !== 'episode' && !(movie && source.episodeType === 'movie')) return [];
+    if (source.episode == null && data.episodes.length > 1) return [];
+    let url: URL;
+    try { url = new URL(source.iframeUrl); } catch { return []; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.origin === NIMEGAMI_BASE_URL || links.has(url.href)) return [];
+    // Only public embed links are eligible. Download and internal streaming routes stay out.
+    links.add(url.href);
+    return [{
+      id: `nimegami-${index}`, nama: source.provider || url.hostname, tipe: 'embed',
+      kualitas: source.quality || 'Embed', ukuran_mb: null, link: url.href,
+      host: url.hostname, perlu_browser: true, format: 'iframe',
+    }];
+  });
+}
+
+export async function getNimegamiStream(episodeId: string): Promise<MalzStreamPayload> {
+  const separator = episodeId.lastIndexOf('#');
+  const input = episodeId.slice(0, separator);
+  const number = episodeId.slice(separator + 1);
+  if (separator < 1 || !/^\d+(?:\.\d+)?$/.test(number)) throw new UpstreamError('ID episode Nimegami tidak valid', { status: 400 });
+  const { slug, parsed } = await rawDetail(input);
+  const detail = mapNimegamiDetail(slug, parsed);
+  const index = detail.episodes.findIndex((item) => Number(item.episode) === Number(number));
+  if (index < 0) throw new UpstreamError('Episode tidak ditemukan di Nimegami', { status: 404 });
+  const servers = nimegamiServers(parsed, number);
+  return { episode: detail.episodes[index], berikutnya: detail.episodes[index - 1] || null, servers, videoTersedia: servers.length > 0 };
+}
+
+export async function searchNimegami(query: string, pageNumber = 0): Promise<MalzAnime[]> {
+  const terms = normalizeTitle(query).split(' ').filter(Boolean);
+  if (!terms.length) return [];
+  // Search the public sitemap locally. The source's blocked query routes are never requested.
+  const matches = (await sitemapSlugs())
+    .map((slug) => ({ slug, title: normalizeTitle(titleFromSlug(slug)) }))
+    .filter((item) => terms.every((term) => item.title.includes(term)))
+    .sort((a, b) => Number(b.title === terms.join(' ')) - Number(a.title === terms.join(' ')) || a.title.localeCompare(b.title));
+  const start = Math.max(0, Math.trunc(pageNumber) || 0) * NIMEGAMI_SEARCH_PAGE_SIZE;
+  const selected = matches.slice(start, start + NIMEGAMI_SEARCH_PAGE_SIZE);
+  const results: MalzAnime[] = [];
+  for (let offset = 0; offset < selected.length; offset += 4) {
+    const group = await Promise.allSettled(selected.slice(offset, offset + 4).map(async ({ slug }) => (await getNimegamiDetail(slug)).anime));
+    for (const result of group) if (result.status === 'fulfilled') results.push(result.value);
+  }
+  return results;
+}

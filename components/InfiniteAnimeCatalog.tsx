@@ -5,6 +5,7 @@ import type { AnimeCardItem, PaginationInfo } from '@/lib/scraper/types';
 import { AnimeGrid } from './AnimeGrid';
 import { AnimeGridSkeleton } from './Skeleton';
 import { ErrorState } from './ErrorState';
+import { normalizeTitle } from '@/lib/anime-title';
 import { EmptyState } from './EmptyState';
 
 interface InfiniteAnimeCatalogProps {
@@ -17,7 +18,7 @@ interface InfiniteAnimeCatalogProps {
 }
 
 function getStableItemKey(item: AnimeCardItem): string {
-  return `${item.kind}:${item.slug || item.url || item.postId || item.title}`;
+  return `${item.kind}:${normalizeTitle(item.title) || item.slug || item.url || item.postId}`;
 }
 
 export function InfiniteAnimeCatalog({
@@ -108,7 +109,7 @@ export function InfiniteAnimeCatalog({
       if (data.pagination) {
         setPagination({
           ...data.pagination,
-          hasNextPage: data.pagination.hasNextPage && incoming.length > 0,
+          hasNextPage: data.pagination.hasNextPage,
         });
       } else {
         setPagination((prev) => ({
@@ -150,20 +151,18 @@ export function InfiniteAnimeCatalog({
     return () => abortRef.current?.abort();
   }, []);
 
-  if (items.length === 0) {
-    return (
-      <EmptyState
-        title={emptyTitle}
-        description={emptyDescription}
-        actionLabel="Lihat Katalog Lengkap"
-        actionHref="/anime"
-      />
-    );
-  }
-
   return (
     <div className="space-y-8">
-      <AnimeGrid items={items} priorityCount={6} />
+      {items.length === 0 ? (
+        <EmptyState
+          title={emptyTitle}
+          description={emptyDescription}
+          actionLabel="Lihat Katalog Lengkap"
+          actionHref="/anime"
+        />
+      ) : (
+        <AnimeGrid items={items} priorityCount={6} />
+      )}
 
       {loadingMore ? <AnimeGridSkeleton count={6} /> : null}
 

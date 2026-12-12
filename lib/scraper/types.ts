@@ -4,7 +4,7 @@ export type LinkKind = 'anime' | 'episode';
  * Sumber data: Hidori (utama), arsip Malz (pelengkap judul lama), atau Nekopoi
  * (konten 18+, hanya dipakai halaman /hentai).
  */
-export type AnimeSource = 'hidori' | 'malz' | 'anisail' | 'nekopoi';
+export type AnimeSource = 'hidori' | 'malz' | 'anisail' | 'nimegami' | 'nekopoi';
 
 export interface AnimeCardItem {
   postId: string | null;
@@ -202,6 +202,7 @@ export interface AnimeDetail {
 export type MirrorServerType = 'iframe' | 'video' | 'hls' | 'unavailable';
 
 export interface MirrorServer {
+  provider?: 'nimegami';
   name: string;
   available: boolean;
   type: MirrorServerType;

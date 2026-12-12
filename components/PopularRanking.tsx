@@ -22,9 +22,9 @@ const PERIODS: Array<{ key: PeriodKey; label: string }> = [
 ];
 
 const CHAMPION_TAG: Record<PeriodKey, string> = {
-  trending: 'Populer di AnimeSail',
-  favorite: 'Tamat di AnimeSail',
-  mostViewed: 'Rilis terbaru AnimeSail',
+  trending: 'Populer di Nimegami',
+  favorite: 'Tamat di Nimegami',
+  mostViewed: 'Rilis terbaru Nimegami',
 };
 
 function itemHref(item: PopularAnimeItem): string {
@@ -109,7 +109,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
                 src={champion.poster}
                 alt={champion.title}
                 proxyWidth={520}
-                unoptimized={champion.source === 'malz' || champion.source === 'anisail'}
+                unoptimized={champion.source === 'malz' || champion.source === 'anisail' || champion.source === 'nimegami'}
                 sizes="(max-width: 767px) 40vw, (max-width: 1023px) 30vw, 400px"
               />
               {/* Tirai gelap: cukup untuk menahan teks, tidak sampai menutupi sampul. */}
@@ -192,7 +192,7 @@ export function PopularRanking({ trending, favorite, mostViewed }: PopularRankin
                         src={item.poster}
                         alt={item.title}
                         proxyWidth={180}
-                        unoptimized={item.source === 'malz' || item.source === 'anisail'}
+                        unoptimized={item.source === 'malz' || item.source === 'anisail' || item.source === 'nimegami'}
                         sizes="(max-width: 1024px) 56px, 90px"
                       />
                     </div>

@@ -81,7 +81,7 @@ function abyssQualityRank(server: MirrorServer): number {
 const isDefaultServer = (s: MirrorServer) =>
   DEFAULT_SERVER === 'abyss' ? isAbyss(s) : normalizeServerName(s.name).startsWith(DEFAULT_SERVER);
 const isAllowedServer = (s: MirrorServer) =>
-  isAbyss(s) || ALLOWED_SERVERS.some((name) => normalizeServerName(s.name).startsWith(name));
+  s.provider === 'nimegami' || isAbyss(s) || ALLOWED_SERVERS.some((name) => normalizeServerName(s.name).startsWith(name));
 
 function displayServerName(server: MirrorServer): string {
   if (isVastads(server)) return 'Vastads';
@@ -693,7 +693,7 @@ export function VideoPlayer({
                      allow-popups / allow-top-navigation memblokir popup dan redirect halaman,
                      tanpa mengganggu pemutaran video di dalam iframe. */
                   sandbox={
-                    isAbyss(activeServer)
+                    (isAbyss(activeServer) || activeServer.provider === 'nimegami')
                       ? 'allow-scripts allow-same-origin allow-forms allow-presentation'
                       : undefined
                   }

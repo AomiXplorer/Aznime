@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Archive } from 'lucide-react';
 import { getAnimeList, getFilterOptions } from '@/lib/scraper';
-import type { FilterOptionsMap, PaginationInfo } from '@/lib/scraper/types';
+import type { FilterOptionsMap } from '@/lib/scraper/types';
 import {
   MALZ_PAGE_BASE,
-  getMalzArchivePool,
+  getArchiveCatalogPage,
   supplementWithArchive,
   toVirtualMalzPage,
 } from '@/lib/sources';
@@ -29,8 +29,6 @@ export const metadata: Metadata = {
 };
 
 export const dynamic = 'force-dynamic';
-
-const ARCHIVE_PAGE_SIZE = 24;
 
 /**
  * Bagian hentai sengaja disembunyikan: tidak ada tautan di navbar, beranda,
@@ -61,19 +59,6 @@ function getParam(val: string | string[] | undefined): string {
 function getGenres(val: string | string[] | undefined): string[] {
   const raw = Array.isArray(val) ? val : val ? [val] : [];
   return Array.from(new Set(raw.map((item) => item.trim()).filter(Boolean)));
-}
-
-function archivePagination(poolLength: number): PaginationInfo {
-  const currentPage = toVirtualMalzPage(1);
-  const hasNextPage = ARCHIVE_PAGE_SIZE < poolLength;
-  return {
-    currentPage,
-    totalPages: Math.ceil(poolLength / ARCHIVE_PAGE_SIZE),
-    hasNextPage,
-    hasPrevPage: false,
-    nextPage: hasNextPage ? toVirtualMalzPage(2) : null,
-    prevPage: null,
-  };
 }
 
 export default async function AnimeCatalogPage({ searchParams }: AnimeCatalogPageProps) {
@@ -162,11 +147,10 @@ async function CatalogResults({ archiveMode, status, type, order, genres }: Cata
           order: order || undefined,
           genre: genres.length ? genres : undefined,
         }),
-    archiveMode ? getMalzArchivePool() : Promise.resolve([]),
+    archiveMode ? getArchiveCatalogPage(1) : Promise.resolve(null),
   ]);
 
-  const pool = poolRes.status === 'fulfilled' ? poolRes.value : [];
-  const archiveItems = pool.slice(0, ARCHIVE_PAGE_SIZE);
+  const archive = poolRes.status === 'fulfilled' ? poolRes.value : null;
 
   const data =
     !archiveMode && listRes.status === 'fulfilled' && listRes.value
@@ -183,8 +167,8 @@ async function CatalogResults({ archiveMode, status, type, order, genres }: Cata
   if (archiveMode) {
     return (
       <InfiniteAnimeCatalog
-        initialItems={archiveItems}
-        initialPagination={archivePagination(pool.length)}
+        initialItems={archive?.results || []}
+        initialPagination={archive?.pagination || { currentPage: toVirtualMalzPage(1), totalPages: null, hasNextPage: false, hasPrevPage: false, nextPage: null, prevPage: null }}
         apiPath="/api/anime"
         queryParams={{ order: 'archive' }}
         emptyTitle="Arsip belum tersedia"

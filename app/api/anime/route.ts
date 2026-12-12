@@ -2,29 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { rateLimitGuard, upstreamFailure } from '@/lib/api-guard';
 import { getAnimeList } from '@/lib/scraper';
 import {
-  MALZ_PAGE_BASE,
   getMalzArchivePool,
+  getArchiveCatalogPage,
   isMalzPoolPage,
   supplementWithArchive,
   toMalzPoolPage,
   toVirtualMalzPage,
 } from '@/lib/sources';
-import type { PaginationInfo } from '@/lib/scraper/types';
-
-const ARCHIVE_PAGE_SIZE = 24;
-
-function archivePagination(currentPage: number, poolLength: number, served: number): PaginationInfo {
-  const servedTotal = (toMalzPoolPage(currentPage) + 1) * ARCHIVE_PAGE_SIZE;
-  const hasNextPage = servedTotal < poolLength;
-  return {
-    currentPage,
-    totalPages: Math.ceil(poolLength / ARCHIVE_PAGE_SIZE),
-    hasNextPage,
-    hasPrevPage: true,
-    nextPage: hasNextPage ? toVirtualMalzPage(toMalzPoolPage(currentPage) + 1) : null,
-    prevPage: currentPage > MALZ_PAGE_BASE + 1 ? currentPage - 1 : null,
-  };
-}
 
 export async function GET(req: NextRequest) {
   const limited = await rateLimitGuard(req, { name: 'anime', limit: 120, windowSeconds: 60 });
@@ -43,18 +27,11 @@ export async function GET(req: NextRequest) {
     const season = searchParams.getAll('season').filter(Boolean);
     const studio = searchParams.getAll('studio').filter(Boolean);
 
-    if (isMalzPoolPage(page)) {
-      const pool = await getMalzArchivePool();
-      const poolPage = toMalzPoolPage(page);
-      const start = (poolPage - 1) * ARCHIVE_PAGE_SIZE;
-      const results = pool.slice(start, start + ARCHIVE_PAGE_SIZE);
+    if (isMalzPoolPage(page) || order === 'archive') {
+      const archive = await getArchiveCatalogPage(isMalzPoolPage(page) ? toMalzPoolPage(page) : page);
       return NextResponse.json(
-        {
-          filters: { status: '', type: '', sub: '', order: 'archive', genre: [], season: [], studio: [] },
-          pagination: archivePagination(page, pool.length, results.length),
-          results,
-        },
-        { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
+        { filters: { status: '', type: '', sub: '', order: 'archive', genre: [], season: [], studio: [] }, ...archive },
+        { headers: { 'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=300' } }
       );
     }
 
@@ -85,17 +62,10 @@ export async function GET(req: NextRequest) {
     }
 
     if (data.results.length === 0) {
-      const pool = await getMalzArchivePool();
-      const results = pool.slice(0, ARCHIVE_PAGE_SIZE);
+      const archive = await getArchiveCatalogPage(1);
       return NextResponse.json(
-        {
-          ...data,
-          results,
-          pagination: results.length
-            ? archivePagination(toVirtualMalzPage(1), pool.length, results.length)
-            : data.pagination,
-        },
-        { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
+        { ...data, ...archive },
+        { headers: { 'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=300' } }
       );
     }
 

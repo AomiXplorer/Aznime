@@ -14,6 +14,8 @@ import {
   malzToCard,
   type MalzAnime,
 } from './malz';
+import { getNimegamiCatalog, NIMEGAMI_SEARCH_PAGE_SIZE } from './nimegami';
+import type { PaginationInfo } from './scraper/types';
 
 /**
  * Halaman katalog di atas angka ini adalah segmen arsip Malz, bukan halaman
@@ -34,117 +36,8 @@ export function toVirtualMalzPage(poolPage: number): number {
   return MALZ_PAGE_BASE + poolPage;
 }
 
-const ORDINAL_SEASON = /\b(\d+)(?:st|nd|rd|th)\s+season\b/g;
-
-/**
- * Sebagian arsip menulis musim dengan angka Romawi ("Mushoku Tensei III")
- * sementara Hidori memakai "Season 3". Huruf tunggal (I, V, X) sengaja tidak
- * diubah karena sering muncul sebagai bagian judul, bukan angka musim.
- */
-const ROMAN_SEASON: Record<string, string> = {
-  ii: '2',
-  iii: '3',
-  iv: '4',
-  vi: '6',
-  vii: '7',
-  viii: '8',
-  ix: '9',
-  xi: '11',
-  xii: '12',
-};
-
-const ROMAN_SEASON_PATTERN = /\b(ii|iii|iv|vi|vii|viii|ix|xi|xii)\b/g;
-
-/**
- * Penanda rilis/pencarian yang ditempel situs sumber di judul. Kalau tidak
- * dibuang, "BATCH Gachiakuta Subtitle Indonesia" dianggap judul berbeda dari
- * "Gachiakuta" milik arsip Malz, sehingga anime yang sama tampil dua kali
- * sebagai dua kartu (clone).
- */
-const RELEASE_NOISE_TOKENS = [
-  'subtitle bahasa indonesia',
-  'subtitle indonesia',
-  'subtitle indo',
-  'sub indonesia',
-  'sub indonesian',
-  'sub indo',
-  'batch',
-  'lengkap',
-  'uncensored',
-  'uncut',
-  'blu ray',
-  'bluray',
-  'bd',
-  'web dl',
-  'webdl',
-  'web rip',
-  'webrip',
-  'softsub',
-  'hardsub',
-  'multi sub',
-  '2160p',
-  '1080p',
-  '720p',
-  '540p',
-  '480p',
-  '4k',
-  'fhd',
-];
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-const RELEASE_NOISE_PATTERN = new RegExp(
-  `(?:^|\\s)(?:${RELEASE_NOISE_TOKENS.map(escapeRegExp).join('|')})(?=\\s|$)`,
-  'g'
-);
-
-/** Judul sumber kadang menumpuk penanda ("BATCH BATCH ..."), jadi disapu berulang. */
-function stripReleaseNoise(text: string): string {
-  let current = text;
-  for (let pass = 0; pass < 4; pass += 1) {
-    const next = current.replace(RELEASE_NOISE_PATTERN, ' ');
-    if (next === current) break;
-    current = next;
-  }
-  return current;
-}
-
-function normalize(raw: string, keepParenthetical: boolean): string {
-  if (!raw) return '';
-  let text = raw.toLowerCase();
-  text = text.replace(/\[[^\]]*\]/g, ' ');
-  text = keepParenthetical ? text.replace(/[()]/g, ' ') : text.replace(/\([^)]*\)/g, ' ');
-  // Pemisah diubah jadi spasi lebih dulu supaya penanda seperti "Web-DL"
-  // terbaca sebagai dua kata dan ikut tersapu.
-  text = text.replace(/[^a-z0-9]+/g, ' ');
-  text = stripReleaseNoise(text);
-  text = text.replace(ROMAN_SEASON_PATTERN, (match) => ROMAN_SEASON[match] || match);
-  text = text.replace(ORDINAL_SEASON, (_m, n: string) => `season ${n}`);
-  text = text.replace(/([a-z])\1+/g, '$1');
-  text = text.replace(/^the\s+/, '');
-  return text.replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Kunci pembanding judul antar sumber. Kedua sisi melewati transformasi yang
- * sama, jadi "Black Clover 2nd Season" sama dengan "Black Clover Season 2" dan
- * "Shippuuden" sama dengan "Shippuden". Tahun di dalam tanda kurung tetap
- * dipertahankan supaya "Berserk (1997)" tidak menelan "Berserk" (2016).
- */
-export function normalizeTitle(raw: string): string {
-  return normalize(raw, true);
-}
-
-/**
- * Versi longgar: isi tanda kurung dibuang. Dipakai hanya untuk mencocokkan
- * judul antar sumber, karena satu sumber sering menambahkan "(TV)" atau tahun
- * yang tidak dipakai sumber lain.
- */
-export function looseTitleKey(raw: string): string {
-  return normalize(raw, false);
-}
+import { normalizeTitle, looseTitleKey } from './anime-title';
+export { normalizeTitle, looseTitleKey } from './anime-title';
 
 /**
  * Sinonim pendek seperti "BC" atau "OP" terlalu rawan menabrak judul lain, jadi
@@ -487,7 +380,7 @@ export async function getMalzArchivePool(): Promise<AnimeCardItem[]> {
     const pool: AnimeCardItem[] = [];
 
     for (const card of cards) {
-      if (isKnownTitle(card, hidoriKeys)) continue;
+      if (isKnownTitle(card, hidoriKeys) || matchesKnownAcrossSources(card, hidoriKeys)) continue;
       const primary = primaryTitleKey(card);
       if (addedPrimary.has(primary)) continue;
       addedPrimary.add(primary);
@@ -589,20 +482,15 @@ export function malzRankingWithoutHidori(
 }
 
 export interface MalzPopularRanking {
-  /** Daftar populer AnimeSail, dipetakan ke judul dari feed terbaru. */
+  /** Peringkat populer dari katalog Nimegami. */
   trending: PopularAnimeItem[];
-  /** AnimeSail belum menyediakan feed khusus judul tamat. */
+  /** Tidak ada data favorit publik dari sumber. */
   favorite: PopularAnimeItem[];
-  /** Daftar episode terbaru AnimeSail. */
+  /** Rilis terbaru dari katalog Nimegami. */
   mostViewed: PopularAnimeItem[];
 }
 
-/**
- * Popular memakai endpoint popular AnimeSail; rilis terbaru memakai feed latest.
- * Feed tamat tidak dibuat-buat karena scraper AnimeSail tidak menyediakan
- * endpoint khusus untuk status completed. Semua hasil tetap dibuang jika sudah
- * ada di Hidori atau menduplikasi judul lain dari AnimeSail.
- */
+/** Peringkat dan rilis terbaru Nimegami memakai filter judul lintas sumber yang sama. */
 export async function getMalzPopularRanking(
   limit = 5,
   hidoriIndex: Set<string> = new Set()
@@ -619,7 +507,7 @@ export async function getMalzPopularRanking(
   };
 }
 
-const MALZ_SEARCH_PAGE_SIZE = 50;
+const MALZ_SEARCH_PAGE_SIZE = NIMEGAMI_SEARCH_PAGE_SIZE;
 
 /**
  * Pencarian lintas sumber: hasil Hidori selalu di depan, lalu judul arsip yang
@@ -628,8 +516,10 @@ const MALZ_SEARCH_PAGE_SIZE = 50;
  */
 export async function searchAcrossSources(query: string, page = 1): Promise<SearchResponse> {
   if (isMalzPoolPage(page)) {
-    const cards = dedupeCards(await searchMalzCards(query, toMalzPoolPage(page)));
-    const hasNextPage = cards.length >= MALZ_SEARCH_PAGE_SIZE;
+    const items = await searchMalzCards(query, toMalzPoolPage(page));
+    const index = await getHidoriTitleIndex();
+    const cards = mergeAnimeCards([], items, index);
+    const hasNextPage = items.length >= MALZ_SEARCH_PAGE_SIZE;
     return {
       query,
       pagination: {
@@ -644,7 +534,12 @@ export async function searchAcrossSources(query: string, page = 1): Promise<Sear
     };
   }
 
-  const data = await searchHidori(query, page);
+  const data = await searchHidori(query, page).catch(() => ({
+    query, results: [], pagination: {
+      currentPage: page, totalPages: null, hasNextPage: false, hasPrevPage: page > 1,
+      nextPage: null, prevPage: page > 1 ? page - 1 : null,
+    },
+  }));
   const archiveCards = page === 1 ? await searchMalzCards(query, 0) : [];
   const index = await getHidoriTitleIndex();
   const results = mergeAnimeCards(data.results, archiveCards, index);
@@ -660,5 +555,21 @@ export async function searchAcrossSources(query: string, page = 1): Promise<Sear
       ? { ...data.pagination, hasNextPage: true, nextPage: toVirtualMalzPage(1) }
       : data.pagination,
     results,
+  };
+}
+
+/** Paginated Nimegami catalog, with the same title filter used on the homepage. */
+export async function getArchiveCatalogPage(page = 1): Promise<{ results: AnimeCardItem[]; pagination: PaginationInfo }> {
+  const number = Math.max(1, Math.trunc(page) || 1);
+  const [listing, index] = await Promise.all([getNimegamiCatalog(number), getHidoriTitleIndex()]);
+  const results = mergeAnimeCards([], listing.items.map(malzToCard), index);
+  return {
+    results,
+    pagination: {
+      currentPage: toVirtualMalzPage(number), totalPages: null,
+      hasNextPage: listing.hasNextPage, hasPrevPage: number > 1,
+      nextPage: listing.hasNextPage ? toVirtualMalzPage(number + 1) : null,
+      prevPage: number > 1 ? toVirtualMalzPage(number - 1) : null,
+    },
   };
 }

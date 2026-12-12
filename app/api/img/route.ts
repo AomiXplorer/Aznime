@@ -26,6 +26,7 @@ const ANIMEIN_HOSTS = new Set([
   'animeinweb.com',
   'storages.animein.net',
 ]);
+const NIMEGAMI_HOSTS = new Set(['nimegami.id']);
 const ANISAIL_HOSTS = new Set(['anisail.com', 'www.anisail.com', 'images.anisail.com']);
 const SAMEHADAKU_IMAGE_HOSTS = new Set(['v2.samehadaku.how']);
 
@@ -91,6 +92,7 @@ const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 type Upstream =
+  | 'nimegami'
   | 'animein'
   | 'anisail'
   | 'samehadaku'
@@ -110,6 +112,7 @@ function resolveTarget(raw: string | null): { url: URL; upstream: Upstream } | n
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
     const host = parsed.hostname.toLowerCase();
     if (ANIMEIN_HOSTS.has(host)) return { url: parsed, upstream: 'animein' };
+    if (NIMEGAMI_HOSTS.has(host)) return { url: parsed, upstream: 'nimegami' };
     if (ANISAIL_HOSTS.has(host)) return { url: parsed, upstream: 'anisail' };
     if (SAMEHADAKU_IMAGE_HOSTS.has(host)) return { url: parsed, upstream: 'samehadaku' };
     if (NEKOPOI_HOSTS.has(host)) return { url: parsed, upstream: 'nekopoi' };
@@ -127,6 +130,7 @@ function resolveTarget(raw: string | null): { url: URL; upstream: Upstream } | n
 }
 
 function refererFor(upstream: Upstream): string | undefined {
+  if (upstream === 'nimegami') return 'https://nimegami.id/';
   if (upstream === 'animein') return 'https://animein.net/';
   if (upstream === 'anisail') return 'https://anisail.com/';
   if (upstream === 'samehadaku') return 'https://v2.samehadaku.how/';

@@ -8,24 +8,16 @@ import { UpstreamError } from './scraper/utils';
 import { isBlockedPosterHost, posterUrlWithTitleFallback } from './posters';
 import { kvGet, kvSet } from './auth/redis';
 import {
-  ANISAIL_BASE_URL,
-  getAnisailEpisode,
-  getAnisailHome,
-  getAnisailHomeCache,
-  getAnisailLatest,
-  getAnisailPopular,
-  getAnisailSeries,
-  searchAnisail,
-  type AnisailCard,
-} from './anisail';
+  NIMEGAMI_BASE_URL, getNimegamiCatalog, getNimegamiDetail, getNimegamiStream, searchNimegami,
+} from './nimegami';
 
-export const MALZ_BASE_URL = ANISAIL_BASE_URL;
+export const MALZ_BASE_URL = NIMEGAMI_BASE_URL;
 
-export const MALZ_PROVIDER_LABEL = 'AnimeSail';
+export const MALZ_PROVIDER_LABEL = 'Nimegami';
 
-/** Slug AnimeSail diprefix supaya tidak bertabrakan dengan Hidori. */
-export const MALZ_ANIME_SLUG_PATTERN = /^(?:sanka|anisail)-(?!ep-)([a-z0-9][a-z0-9-]*)$/i;
-export const MALZ_EPISODE_SLUG_PATTERN = /^(?:sanka|anisail)-ep-(.+)-episode-(\d+(?:\.\d+)?)$/i;
+/** Slug Nimegami diprefix supaya tidak bertabrakan dengan Hidori. */
+export const MALZ_ANIME_SLUG_PATTERN = /^(?:sanka|anisail|nimegami)-(?!ep-)([a-z0-9][a-z0-9-]*)$/i;
+export const MALZ_EPISODE_SLUG_PATTERN = /^(?:sanka|anisail|nimegami)-ep-(.+)-episode-(\d+(?:\.\d+)?)$/i;
 export const MALZ_READABLE_EPISODE_SLUG_PATTERN = /^(.+)-episode-(\d+(?:\.\d+)?)$/i;
 
 export function malzAnimeSlug(id: string, title?: string | null): string {
@@ -34,7 +26,7 @@ export function malzAnimeSlug(id: string, title?: string | null): string {
     ? `shd--${cleanId.slice('samehadaku--'.length)}`
     : cleanId;
   const titleSlug = title ? slugifyMalzTitle(title) : '';
-  return `anisail-${sourceSlug || titleSlug}`;
+  return `nimegami-${sourceSlug || titleSlug}`;
 }
 
 export function slugifyMalzTitle(value: string): string {
@@ -60,8 +52,8 @@ export function malzEpisodeSlug(
   const titleSlug = seriesTitle ? slugifyMalzTitle(seriesTitle) : '';
   const safeSlug = /^[a-z0-9][a-z0-9-]*$/i.test(sourceSlug) ? sourceSlug : titleSlug;
   return safeSlug && /^\d+(?:\.\d+)?$/.test(number)
-    ? `anisail-ep-${safeSlug}-episode-${number}`
-    : `anisail-ep-${id.trim()}`;
+    ? `nimegami-ep-${safeSlug}-episode-${number}`
+    : `nimegami-ep-${id.trim()}`;
 }
 
 export function malzAnimeIdFromSlug(slug: string): string | null {
@@ -70,11 +62,7 @@ export function malzAnimeIdFromSlug(slug: string): string | null {
   return match[1].startsWith('shd--') ? `samehadaku--${match[1].slice('shd--'.length)}` : match[1];
 }
 
-function malzSourceSlug(id: string): string {
-  return id.startsWith('samehadaku--') ? id.slice('samehadaku--'.length) : id;
-}
-
-const MALZ_ANIME_SLUG_CACHE_PREFIX = 'malz:anime-slug:';
+const MALZ_ANIME_SLUG_CACHE_PREFIX = 'nimegami:anime-slug:v1:';
 const MALZ_ANIME_SLUG_CACHE_TTL = 60 * 60 * 24 * 90;
 
 /** Cari anime dari daftar katalog Malz tanpa memanggil endpoint search. */
@@ -168,7 +156,7 @@ export async function resolveMalzEpisodeId(slug: string): Promise<string | null>
   const parsed = malzReadableEpisodeFromSlug(slug);
   if (!parsed) return null;
 
-  const cacheKey = `malz:ep-slug:${slug}`;
+  const cacheKey = `nimegami:ep-slug:v1:${slug}`;
   try {
     const cached = await kvGet(cacheKey);
     if (cached) return cached;
@@ -342,38 +330,6 @@ export function fromMalzApiAnime(item: {
   };
 }
 
-function cleanAnisailTitle(title: string): string {
-  return title
-    .replace(/\s+episode\s+\d+(?:\.\d+)?(?:\s+subtitle indonesia)?\s*$/i, '')
-    .replace(/\s+subtitle indonesia\s*$/i, '')
-    .trim();
-}
-
-function fromAnisailCard(item: AnisailCard): MalzAnime {
-  const id = item.slug.replace(/-episode-\d+.*$/i, '').trim();
-  const title = cleanAnisailTitle(item.title);
-  if (!id || !title) throw new UpstreamError('Data AnimeSail tidak memiliki judul atau slug', { status: 502 });
-  return {
-    id,
-    judul: title,
-    sinonim: '',
-    sinopsis: '',
-    poster: item.thumbnail || '',
-    cover: item.thumbnail || '',
-    tipe: '',
-    tahun: '',
-    hari: '',
-    status: '',
-    genre: '',
-    rating: '',
-    views: '',
-    favorit: '',
-    studio: '',
-    tayang: '',
-    selesai: '',
-  };
-}
-
 /** Poster/cover Malz kadang ditulis dengan garis miring ganda setelah host. */
 export function normalizeMalzAsset(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -389,7 +345,7 @@ export function normalizeMalzAsset(url: string | null | undefined): string | nul
   }
 }
 
-/** AnimeSail posters use the shared image proxy and CDN cache. */
+/** Nimegami posters use the shared image proxy and CDN cache. */
 export function malzImageUrl(url: string | null | undefined): string | null {
   const normalized = normalizeMalzAsset(url);
   if (!normalized) return null;
@@ -408,6 +364,9 @@ const STATUS_LABEL: Record<string, string> = {
   ONGOING: 'Ongoing',
   RELEASING: 'Ongoing',
   FINISHED: 'Completed',
+  COMPLETED: 'Completed',
+  TAMAT: 'Completed',
+  BERLANGSUNG: 'Ongoing',
   WAITING: 'Upcoming',
   NOT_YET_RELEASED: 'Upcoming',
   UNKNOWN: 'Unknown',
@@ -415,6 +374,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 const TYPE_LABEL: Record<string, string> = {
   SERIES: 'TV',
+  'TV SERIES': 'TV',
   MOVIE: 'Movie',
   OVA: 'OVA',
   ONA: 'ONA',
@@ -435,7 +395,7 @@ export function malzSinonimList(anime: Pick<MalzAnime, 'judul' | 'sinonim'>): st
   );
 }
 
-/** AnimeSail thumbnails use the shared image proxy. */
+/** Nimegami thumbnails use the shared image proxy. */
 function malzPoster(anime: MalzAnime): string | null {
   const raw = normalizeMalzAsset(anime.poster) || normalizeMalzAsset(anime.cover);
   if (raw && isBlockedPosterHost(raw)) {
@@ -450,7 +410,7 @@ export function malzToCard(anime: MalzAnime): AnimeCardItem {
     title: anime.judul.trim(),
     seriesTitle: anime.judul.trim(),
     slug: malzAnimeSlug(anime.id, anime.judul),
-    url: `${MALZ_BASE_URL}/anime/${encodeURIComponent(anime.id)}/`,
+    url: `${MALZ_BASE_URL}/${encodeURIComponent(anime.id)}/`,
     kind: 'anime',
     poster: malzPoster(anime),
     type: anime.tipe ? malzTypeLabel(anime.tipe) : null,
@@ -459,7 +419,7 @@ export function malzToCard(anime: MalzAnime): AnimeCardItem {
     episode: null,
     episodeNumber: null,
     isHot: false,
-    source: 'anisail',
+    source: 'nimegami',
     altTitles: malzSinonimList(anime),
     genres: splitMalzList(anime.genre),
   };
@@ -478,7 +438,7 @@ export function malzToQuickItem(anime: MalzAnime): QuickSearchItem {
     type: card.type,
     latestEpisode: null,
     sub: 'Sub',
-    source: 'anisail',
+    source: 'nimegami',
     altTitles: card.altTitles,
   };
 }
@@ -530,6 +490,11 @@ export function proxiedVideoMirrors(mirrors: MirrorServer[]): MirrorServer[] {
   });
 }
 
+const NIMEGAMI_PLAYER_PRIORITY: Record<string, number> = {
+  'mp4upload.com': 0,
+  'desudrive.com': 1,
+};
+
 export function malzServersToMirrors(servers: MalzServer[]): MirrorServer[] {
   const usable = servers
     .filter((server) => server && server.link)
@@ -545,16 +510,22 @@ export function malzServersToMirrors(servers: MalzServer[]): MirrorServer[] {
       }
       const isHls = server.format === 'hls' || /\.m3u8(?:$|\?)/i.test(sourceUrl);
       const mirror: MirrorServer = {
+        ...(server.id.startsWith('nimegami-') ? { provider: 'nimegami' as const } : {}),
         name: label || (isDirect ? 'Direct' : 'Embed'),
         available: true,
         type: isDirect ? (isHls ? 'hls' : 'video') : 'iframe',
         url: server.link,
       };
-      return { mirror, quality: qualityWeight(server.kualitas), direct: isDirect };
+      // Public Nimegami embeds with a self-contained player precede relay hosts.
+      const sourceRank = server.id.startsWith('nimegami-')
+        ? NIMEGAMI_PLAYER_PRIORITY[server.host.replace(/^www\./, '')] ?? 2
+        : 0;
+      return { mirror, quality: qualityWeight(server.kualitas), direct: isDirect, sourceRank };
     });
 
   usable.sort((a, b) => {
     if (a.direct !== b.direct) return a.direct ? -1 : 1;
+    if (a.sourceRank !== b.sourceRank) return a.sourceRank - b.sourceRank;
     return b.quality - a.quality;
   });
 
@@ -570,47 +541,21 @@ function uniqueAnime(items: MalzAnime[], limit: number): MalzAnime[] {
 }
 
 export async function getMalzHome(limit = 40): Promise<MalzEnvelope> {
-  const data = await getAnisailHome(1);
-  const ongoing = uniqueAnime(data.cards.map(fromAnisailCard), limit);
-  return { items: ongoing, ongoing, completed: [], populer: [], hangat: [], baru: ongoing };
+  const data = await getNimegamiCatalog(1);
+  const items = uniqueAnime(data.items, limit);
+  return { items, ongoing: items.filter((item) => malzStatusLabel(item.status) === 'Ongoing'), baru: items };
 }
 
 export async function getMalzRecent(limit = 60): Promise<MalzAnime[]> {
-  const latest = await getAnisailLatest(1);
-  return uniqueAnime(latest.cards.map(fromAnisailCard), limit);
+  return uniqueAnime((await getNimegamiCatalog(1)).items, limit);
 }
 
 export async function getMalzTrending(limit = 60): Promise<MalzAnime[]> {
-  const [popular, cachedHome, ...latestPages] = await Promise.all([
-    getAnisailPopular(),
-    getAnisailHomeCache(),
-    getAnisailLatest(1),
-    getAnisailLatest(2),
-    getAnisailLatest(3),
-    getAnisailLatest(4),
-  ]);
-  const byPostId = new Map<string, AnisailCard>();
-  for (const card of [...cachedHome.cards, ...latestPages.flatMap((page) => page.cards)]) {
-    if (card.id) byPostId.set(String(card.id), card);
-  }
-  const rankedIds = (popular.data || [])
-    .filter((item) => item && item.id)
-    .sort((a, b) => Number(b.view) - Number(a.view))
-    .map((item) => String(item.id));
-  const orderedIds = rankedIds.length ? rankedIds : popular.ids || [];
-  return uniqueAnime(
-    orderedIds.flatMap((id) => {
-      const card = byPostId.get(String(id));
-      return card ? [fromAnisailCard(card)] : [];
-    }),
-    limit
-  );
+  return uniqueAnime((await getNimegamiCatalog(1, 'popular')).items, limit);
 }
 
 export async function getMalzCompleted(limit = 60): Promise<MalzAnime[]> {
-  // AnimeSail scraper currently exposes no completed-only listing.
-  void limit;
-  return [];
+  return (await getMalzRecent(limit)).filter((anime) => malzStatusLabel(anime.status) === 'Completed');
 }
 
 export async function getMalzSearch(
@@ -618,170 +563,24 @@ export async function getMalzSearch(
   page = 0,
   sort: 'views' | 'latest' | 'rating' | 'title' = 'views'
 ): Promise<MalzAnime[]> {
-  const trimmed = query.trim();
-  if (!trimmed) return [];
-  const safePage = Math.max(0, Math.trunc(page) || 0);
   void sort;
-  const data = await searchAnisail(trimmed, Math.min(100, safePage + 1));
-  return uniqueAnime(data.results.map(fromAnisailCard), 50);
+  return searchNimegami(query, page);
 }
 
-export async function getMalzDetail(id: string): Promise<MalzDetailPayload> {
-  const clean = id.trim();
-  if (!clean || clean.length > 200) throw new UpstreamError('Slug seri AnimeSail tidak valid', { status: 400 });
-  const sourceSlug = malzSourceSlug(clean).replace(/^shd--/, '');
-  let detail;
-  try {
-    detail = await getAnisailSeries(sourceSlug);
-  } catch (error) {
-    const status = typeof error === 'object' && error !== null && 'status' in error
-      ? Number((error as { status?: unknown }).status)
-      : undefined;
-    if (status !== 404) throw error;
-    // Old Sanka links may have a different source slug; resolve them by title.
-    const candidates = await searchAnisail(sourceSlug.replace(/-/g, ' '), 1);
-    const legacyTitleSlug = slugifyMalzTitle(sourceSlug.replace(/-\d+$/, ''));
-    const match = candidates.results.find((item) =>
-      item.slug === sourceSlug ||
-      slugifyMalzTitle(cleanAnisailTitle(item.title)) === legacyTitleSlug ||
-      slugifyMalzTitle(item.slug) === legacyTitleSlug
-    );
-    if (!match) throw error;
-    detail = await getAnisailSeries(match.slug);
-  }
-  const anime: MalzAnime = {
-    id: clean,
-    judul: cleanAnisailTitle(detail.title || clean),
-    sinonim: '',
-    sinopsis: detail.synopsis || '',
-    poster: detail.thumbnail || '',
-    cover: detail.thumbnail || '',
-    tipe: '',
-    tahun: '',
-    hari: '',
-    status: '',
-    genre: (detail.genres || []).join(','),
-    rating: '',
-    views: '',
-    favorit: '',
-    studio: '',
-    tayang: '',
-    selesai: '',
-  };
-  const episodes = (detail.episodes || [])
-    .map((item) => {
-      const fromTitle = String(item.title || '').match(/episode\s+(\d+(?:\.\d+)?)/i)?.[1];
-      const number = String(item.episode ?? fromTitle ?? '').trim();
-      const title = typeof item.title === 'string' && /episode/i.test(item.title)
-        ? item.title.replace(/\s+subtitle indonesia\s*$/i, '').trim()
-        : `Episode ${number}`;
-      return {
-      id: `${anime.id}#${number}`,
-      episode: number,
-      judul: title || `Episode ${number}`,
-      views: '',
-      id_anime: anime.id,
-      tanggal: '',
-      gambar: '',
-      sourceSlug: item.url || '',
-    };
-    })
-    .filter((episode) => /^\d+(?:\.\d+)?$/.test(episode.episode))
-    .sort((a, b) => (Number(b.episode) || 0) - (Number(a.episode) || 0));
-  const genre = (detail.genres || []).map((name) => ({ id: name, nama: name, grup: 'genre' }));
-  return {
-    anime,
-    genre,
-    episode_terakhir: episodes[0] || null,
-    season: [],
-    episodes,
-  };
-}
+export const getMalzDetail = getNimegamiDetail;
 
 export async function getMalzEpisodes(id: string, page = 0): Promise<MalzEpisodePage> {
-  const clean = id.trim();
-  if (!clean) throw new UpstreamError('ID anime AnimeSail kosong', { status: 400 });
-  const safePage = Math.max(0, Math.trunc(page) || 0);
-  const detail = await getMalzDetail(clean);
+  const detail = await getMalzDetail(id);
   const perHalaman = 30;
-  const start = safePage * perHalaman;
+  const start = Math.max(0, Math.trunc(page) || 0) * perHalaman;
   return { items: detail.episodes.slice(start, start + perHalaman), perHalaman };
 }
 
-export async function getMalzMinimumEpisode(
-  id: string,
-  highestEpisode: number,
-  perPage: number
-): Promise<number | null> {
+export async function getMalzMinimumEpisode(id: string, highestEpisode: number, perPage: number): Promise<number | null> {
   if (!Number.isFinite(highestEpisode) || highestEpisode <= 0 || perPage <= 0) return null;
   const detail = await getMalzDetail(id);
-  const numbers = detail.episodes
-    .map((episode) => Number(episode.episode))
-    .filter((number) => Number.isFinite(number) && number > 0);
-  return numbers.length > 0 ? Math.min(...numbers) : null;
+  const numbers = detail.episodes.map((item) => Number(item.episode)).filter((number) => Number.isFinite(number) && number > 0);
+  return numbers.length ? Math.min(...numbers) : null;
 }
 
-export async function getMalzStream(episodeId: string): Promise<MalzStreamPayload> {
-  const clean = episodeId.trim();
-  if (!clean) throw new UpstreamError('ID episode AnimeSail kosong', { status: 400 });
-  const separator = clean.lastIndexOf('#');
-  const slug = separator > 0 ? clean.slice(0, separator) : '';
-  const number = separator > 0 ? clean.slice(separator + 1) : '';
-  if (!/^[a-z0-9][a-z0-9-]*$/i.test(slug) || !/^\d+(?:\.\d+)?$/.test(number)) {
-    throw new UpstreamError('ID episode AnimeSail tidak valid', { status: 400 });
-  }
-  const detail = await getMalzDetail(slug);
-  const listing = detail.episodes.find((item) => Number(item.episode) === Number(number));
-  if (!listing?.sourceSlug) {
-    throw new UpstreamError('Episode tidak ditemukan di AnimeSail', { status: 404 });
-  }
-  const data = await getAnisailEpisode(listing.sourceSlug);
-  const activeNumber = number;
-  const episode: MalzEpisode = {
-    id: `${slug}#${activeNumber}`,
-    episode: activeNumber,
-    judul: String(data.title || listing.judul || `Episode ${activeNumber}`),
-    views: '',
-    id_anime: slug,
-    tanggal: listing.tanggal,
-    gambar: '',
-    sourceSlug: listing.sourceSlug,
-  };
-  const servers = data.servers.flatMap((server, index) => {
-    const link = server.embed.trim();
-    if (!link || !/^abyss(?:\s|$)/i.test(server.label || '')) return [];
-    try {
-      const parsed = new URL(link);
-      if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'player.abyssplayer.com' || parsed.username || parsed.password) {
-        return [];
-      }
-      const quality = (server.label || '').match(/\b(\d{3,4}p)\b/i)?.[1]?.toLowerCase() || '';
-      return [{
-        id: `anisail-abyss-${index}`,
-        nama: 'Abyss',
-        tipe: 'embed',
-        kualitas: quality || 'Embed',
-        ukuran_mb: null,
-        link: parsed.href,
-        host: parsed.hostname.toLowerCase(),
-        perlu_browser: true,
-        format: 'iframe',
-      }];
-    } catch {
-      return [];
-    }
-  });
-  const seenLinks = new Set<string>();
-  const uniqueServers = servers
-    .filter((server) => {
-      if (seenLinks.has(server.link)) return false;
-      seenLinks.add(server.link);
-      return true;
-    });
-  return {
-    episode,
-    berikutnya: null,
-    servers: uniqueServers,
-    videoTersedia: uniqueServers.length > 0,
-  };
-}
+export const getMalzStream = getNimegamiStream;

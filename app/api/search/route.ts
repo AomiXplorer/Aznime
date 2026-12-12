@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
     if (mode === 'quick') {
       const adult = searchParams.get('adult') === '1';
       const [merged, adultItems, comics] = await Promise.all([
-        quickSearch(q).then(items => mergeQuickResults(q, items)).catch(() => []),
+        quickSearch(q).catch(() => []).then(items => mergeQuickResults(q, items)).catch(() => []),
         adult ? searchAdultQuick(q) : Promise.resolve([]),
         adult
           ? Promise.resolve({ komik: [], webtoon: [] })
