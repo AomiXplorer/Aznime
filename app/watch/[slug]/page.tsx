@@ -206,8 +206,11 @@ export async function generateMetadata({ params }: WatchPageProps): Promise<Meta
   const malzEpisodeId = malzEpisodeIdFromSlug(decodedSlug);
 
   if (malzEpisodeId || readable) {
+    const titleSlug = readable?.titleSlug
+      .replace(/^(?:sanka|anisail|nimegami)-ep-/, '')
+      .replace(/-sub-indo(?:-\d+)?$/, '');
     const label = readable
-      ? `${readable.titleSlug.replace(/-/g, ' ')} Episode ${readable.number}`
+      ? `${titleSlug?.replace(/-/g, ' ')} Episode ${readable.number}`
       : 'Nonton anime';
     const description = `Nonton ${label} subtitle Indonesia di Aznime. Pilih server yang tersedia.`;
     return {
@@ -273,6 +276,8 @@ async function MalzWatchPage({ episodeId }: { episodeId: string }) {
             initialEpisodes={data.episodes}
             initialPage={data.loadedPage}
             perPage={data.perPage}
+            totalCount={data.totalEpisodes}
+            minAvailableEpisode={data.minAvailableEpisode}
             currentSlug={episodeSlug}
           />
         ) : null
