@@ -199,11 +199,16 @@ class NativeSourceTest {
                 )
         )
         val repository = NativeAnimeRepository(http, {}, other.url("/"), server.url("/"))
-        assertEquals("sanka-overlord-sub-indo", repository.anime("sanka-overlord-sub-indo").id)
+        val detail = repository.anime("sanka-overlord-sub-indo")
+        assertEquals("sanka-overlord-sub-indo", detail.id)
+        assertEquals("sanka-ep-overlord-sub-indo-episode-1", detail.episodes.first().id)
+        val episode = repository.episode("anisail-ep-overlord-sub-indo-episode-1")
         assertEquals(
             "anisail-ep-overlord-sub-indo-episode-1",
-            repository.episode("anisail-ep-overlord-sub-indo-episode-1").id,
+            episode.id,
         )
+        assertEquals("anisail-overlord-sub-indo", episode.seriesId)
+        assertEquals("anisail-ep-overlord-sub-indo-episode-2", episode.next?.id)
     }
 
     @Test

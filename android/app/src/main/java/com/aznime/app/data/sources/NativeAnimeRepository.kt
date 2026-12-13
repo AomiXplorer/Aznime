@@ -16,6 +16,13 @@ class NativeAnimeRepository(
     private val hidori = HidoriSource(http, hidoriBase)
     private val nimegami = NimegamiSource(http, nimegamiBase)
 
+    private fun episodeAlias(episode: Episode, seriesId: String): Episode =
+        episode.number?.let { number ->
+            episode.copy(
+                id = "${seriesId.substringBefore('-')}-ep-${seriesId.substringAfter('-')}-episode-$number"
+            )
+        } ?: episode
+
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
         try {
             Result.success(block())
@@ -109,7 +116,11 @@ class NativeAnimeRepository(
             if (id.startsWith("nimegami-") || id.startsWith("sanka-") || id.startsWith("anisail-"))
                 nimegami.detail("nimegami-" + id.substringAfter('-'), page)
             else hidori.detail(id, page)
-        return detail.copy(id = id)
+        val archived = id.startsWith("nimegami-") || id.startsWith("sanka-") || id.startsWith("anisail-")
+        return detail.copy(
+            id = id,
+            episodes = if (archived) detail.episodes.map { episodeAlias(it, id) } else detail.episodes,
+        )
     }
 
     suspend fun episode(id: String): WatchEpisode {
@@ -163,8 +174,13 @@ class NativeAnimeRepository(
                 }
                 .awaitAll()
         }
+        val seriesAlias = Regex("^(nimegami|sanka|anisail)-ep-(.+)-episode-\\d+(?:\\.\\d+)?$")
+            .matchEntire(id)?.let { "${it.groupValues[1]}-${it.groupValues[2]}" }
         return e.copy(
             id = id,
+            seriesId = seriesAlias ?: e.seriesId,
+            prev = e.prev?.let { if (seriesAlias != null) episodeAlias(it, seriesAlias) else it },
+            next = e.next?.let { if (seriesAlias != null) episodeAlias(it, seriesAlias) else it },
             servers = servers.distinctBy { it.url }.sortedByDescending { it.native },
         )
     }

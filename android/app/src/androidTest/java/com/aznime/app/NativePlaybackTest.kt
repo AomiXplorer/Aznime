@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aznime.app.ui.MainViewModel
@@ -45,6 +46,12 @@ class NativePlaybackTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         require(context.packageName.endsWith(".qa")) { "Use only a disposable QA installation" }
+        fun capture(name: String) {
+            val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            val output = File(context.getExternalFilesDir(null), name)
+            FileOutputStream(output).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            println("Native playback screenshot=${output.absolutePath}")
+        }
         val episode =
             InstrumentationRegistry.getArguments().getString("episodeId")
                 ?: error("Pass a real public episodeId")
@@ -91,7 +98,7 @@ class NativePlaybackTest {
                     }
                 }
             )
-            if (player.isPlaying && player.videoSize.width > 0 && player.currentPosition > 0)
+            if (((player as? ExoPlayer)?.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 0)
                 frame.countDown()
         }
         assertTrue("Native video did not render a frame", frame.await(90, TimeUnit.SECONDS))
@@ -111,23 +118,52 @@ class NativePlaybackTest {
             }
             ready
         }
+        capture("qa-native-frame.png")
         compose.onNodeWithText("Kualitas & server").performScrollTo().performClick()
-        var nativeOptions=emptyList<com.aznime.app.data.VideoServer>()
+        var nativeOptions = emptyList<com.aznime.app.data.VideoServer>()
         compose.activityRule.scenario.onActivity { activity ->
-            nativeOptions=ViewModelProvider(activity)[MainViewModel::class.java].watch.value.data!!.servers
-                .filter { it.native }.distinctBy { it.name }
+            nativeOptions = ViewModelProvider(activity)[MainViewModel::class.java]
+                .watch.value.data!!.servers.filter { it.native }.distinctBy { it.name }
         }
-        if(nativeOptions.size>1) {
-            var position=0L;var oldUri:android.net.Uri?=null
-            instrumentation.runOnMainSync { position=player.currentPosition;oldUri=player.currentMediaItem?.localConfiguration?.uri }
-            compose.onAllNodesWithText(nativeOptions[1].name).onFirst().performScrollTo().performClick()
-            compose.waitUntil(45_000) {
-                var changed=false
-                instrumentation.runOnMainSync {
-                    changed=player.playbackState==Player.STATE_READY &&
-                        player.currentMediaItem?.localConfiguration?.uri!=oldUri && player.currentPosition>=position-1000
+        if (nativeOptions.size > 1) {
+            var position = 0L
+            var oldUri: android.net.Uri? = null
+            val qualityUri = android.net.Uri.parse(nativeOptions[1].url!!)
+            val qualityFrame = CountDownLatch(1)
+            val listener = object : Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    if (player.currentMediaItem?.localConfiguration?.uri == qualityUri)
+                        qualityFrame.countDown()
                 }
-                changed
+            }
+            instrumentation.runOnMainSync {
+                position = player.currentPosition
+                oldUri = player.currentMediaItem?.localConfiguration?.uri
+                player.addListener(listener)
+            }
+            try {
+                compose.onAllNodesWithText(nativeOptions[1].name).onFirst()
+                    .performScrollTo().performClick()
+                compose.waitUntil(90_000) {
+                    failure.get()?.let { error("Quality switch failed: $it") }
+                    var changed = false
+                    instrumentation.runOnMainSync {
+                        changed = player.playbackState == Player.STATE_READY &&
+                            player.currentMediaItem?.localConfiguration?.uri != oldUri &&
+                            player.currentPosition >= position - 1000 && qualityFrame.count == 0L
+                    }
+                    changed
+                }
+            } catch (error: Throwable) {
+                instrumentation.runOnMainSync {
+                    println("Quality diagnostics: state=${player.playbackState}, " +
+                        "position=${player.currentPosition}, expected=$position, " +
+                        "uriChanged=${player.currentMediaItem?.localConfiguration?.uri != oldUri}, " +
+                        "rendered=${qualityFrame.count == 0L}, error=${failure.get()}")
+                }
+                throw error
+            } finally {
+                instrumentation.runOnMainSync { player.removeListener(listener) }
             }
             println("Native quality switch preserved playback position")
         } else println("Only one native quality exists for this provider sample; quality-switch validation unavailable")
@@ -138,10 +174,7 @@ class NativePlaybackTest {
             compose.activity.requestedOrientation ==
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        val screenshot = instrumentation.uiAutomation.takeScreenshot()
-        val output = File(context.getExternalFilesDir(null), "qa-native-playback.png")
-        FileOutputStream(output).use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        println("Native playback screenshot=${output.absolutePath}")
+        capture("qa-native-playback.png")
         compose.onNodeWithContentDescription("Keluar layar penuh").performClick()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         instrumentation.runOnMainSync {
