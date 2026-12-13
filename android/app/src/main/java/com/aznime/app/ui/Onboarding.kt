@@ -80,8 +80,8 @@ fun Onboarding(reduceMotion: Boolean = false, onDone: () -> Unit) {
                     val width = art.width / 3
                     val painter = remember(art, page) { BitmapPainter(art,
                         srcOffset = IntOffset((page - 1) * width, 0), srcSize = IntSize(width, art.height)) }
-                    Image(painter, descriptions[page], Modifier.fillMaxWidth().aspectRatio(1f)
-                        .padding(top = 16.dp), contentScale = ContentScale.Crop)
+                    Image(painter, descriptions[page], Modifier.fillMaxWidth().weight(1f).heightIn(max = 320.dp)
+                        .padding(top = 16.dp), contentScale = ContentScale.Fit)
                 }
                 Text(titles[page], style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(top = 22.dp))

@@ -104,7 +104,7 @@ async function handle(r: NextRequest, c: Context) {
       } catch {}
       return jsonResponse({
         apiVersion: 1,
-        googleClientId: process.env.GOOGLE_CLIENT_ID || null,
+        googleClientId: (process.env.MOBILE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID)?.trim() || null,
         firebase,
         pushConfigured: firebaseConfigured(),
         privacyUrl: 'https://aznime.com/privacy',

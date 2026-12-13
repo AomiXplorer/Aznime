@@ -23,6 +23,7 @@ before(() => {
   process.env.UPSTASH_REDIS_REST_TOKEN = 'test-only-placeholder';
   process.env.AUTH_SECRET = 'test-only-secret-with-at-least-32-characters';
   process.env.GOOGLE_CLIENT_ID = 'test-web-client.apps.googleusercontent.com';
+  delete process.env.MOBILE_GOOGLE_CLIENT_ID;
   process.env.AZNIME_PERSISTENCE = 'redis';
   delete process.env.AZNIME_REDIS_KEY_PREFIX;
   values.set('oauth:google:google-test', user.id);
@@ -46,7 +47,7 @@ before(() => {
     return Response.json({ result });
   });
   mock.method(OAuth2Client.prototype, 'verifyIdToken', async (options: { audience: string }) => {
-    assert.equal(options.audience, process.env.GOOGLE_CLIENT_ID);
+    assert.equal(options.audience, process.env.MOBILE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID);
     return {
       getPayload: () => ({
         sub: 'google-test',
@@ -112,4 +113,21 @@ test('expired sessions are rejected and Redis failure never grants access', asyn
   } finally {
     redisDown = false;
   }
+});
+
+
+test('mobile OAuth audience is used for challenge and verification without replacing website audience', async () => {
+  const website = process.env.GOOGLE_CLIENT_ID;
+  process.env.MOBILE_GOOGLE_CLIENT_ID = 'android-web-client.apps.googleusercontent.com';
+  try {
+    const c = await googleChallenge();
+    assert.equal(c.clientId, process.env.MOBILE_GOOGLE_CLIENT_ID);
+    nonce = c.nonce;
+    const login = await googleLogin({ challengeId: c.challengeId, idToken: 'test-token' });
+    assert.equal(login.user.id, user.id);
+    assert.equal(process.env.GOOGLE_CLIENT_ID, website);
+  } finally {
+    delete process.env.MOBILE_GOOGLE_CLIENT_ID;
+  }
+  assert.equal((await googleChallenge()).clientId, website);
 });

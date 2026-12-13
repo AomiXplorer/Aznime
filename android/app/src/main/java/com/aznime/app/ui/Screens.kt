@@ -356,7 +356,7 @@ fun ScheduleScreen(vm: MainViewModel, onAnime: (String) -> Unit) {
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                     )
                 }
-                items(day.items.filter { prefs.adult || !ContentPolicy.adult(it.id, it.title) }, key = { day.day + (it.id ?: it.title) }) { e ->
+                items(day.items.filter { prefs.adult || !ContentPolicy.adult(it.id.orEmpty(), it.title) }, key = { day.day + (it.id ?: it.title) }) { e ->
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable(enabled = e.id != null) { e.id?.let(onAnime) }
