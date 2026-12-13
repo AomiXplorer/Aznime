@@ -1,0 +1,271 @@
+package com.aznime.app.ui
+
+import android.app.*
+import androidx.credentials.*
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.*
+import com.aznime.app.AzNimeApplication
+import com.aznime.app.data.*
+import com.google.android.libraries.identity.googleid.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+data class Loadable<T>(
+    val data: T? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
+data class CatalogState(
+    val items: List<AnimeCard> = emptyList(),
+    val query: String = "",
+    val filter: String = "",
+    val nextPage: Int? = 1,
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as AzNimeApplication
+    val repo = app.repository
+    val store = app.store
+    val settings = store.settings
+    val home = MutableStateFlow(Loadable<HomeFeed>())
+    val catalog = MutableStateFlow(CatalogState())
+    val detail = MutableStateFlow(Loadable<AnimeDetail>())
+    val watch = MutableStateFlow(Loadable<WatchEpisode>())
+    val schedule = MutableStateFlow(Loadable<ScheduleFeed>())
+    val history = MutableStateFlow(Loadable<List<History>>())
+    val favorites = MutableStateFlow(Loadable<List<Favorite>>())
+    val inbox = MutableStateFlow<List<InboxItem>>(emptyList())
+    val loginState = MutableStateFlow(Loadable<Unit>())
+    val notice = MutableStateFlow<String?>(null)
+    private var searchJob: Job? = null
+    private var catalogJob: Job? = null
+    private var detailJob: Job? = null
+    private var watchJob: Job? = null
+
+    private suspend fun <T> load(state: MutableStateFlow<Loadable<T>>, call: suspend () -> T) {
+        state.value = state.value.copy(loading = true, error = null)
+        try {
+            state.value = Loadable(call())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            state.value = state.value.copy(loading = false, error = errorMessage(e))
+        }
+    }
+
+    fun home(force: Boolean = false) =
+        viewModelScope.launch {
+            if (force) repo.invalidate("home")
+            load(home) { repo.cached("home") { repo.api.home() } }
+        }
+
+    fun schedule() =
+        viewModelScope.launch { load(schedule) { repo.cached("schedule") { repo.api.schedule() } } }
+
+    fun detail(id: String) {
+        detailJob?.cancel()
+        detail.value = Loadable(loading = true)
+        detailJob =
+            viewModelScope.launch {
+                load(detail) { repo.cached("anime:$id") { repo.api.anime(id) } }
+            }
+    }
+
+    fun moreEpisodes() =
+        viewModelScope.launch {
+            val old = detail.value.data ?: return@launch
+            val page = old.nextPage ?: return@launch
+            if (detail.value.loading) return@launch
+            detail.value = detail.value.copy(loading = true, error = null)
+            try {
+                val n = repo.api.anime(old.id, page)
+                detail.value =
+                    Loadable(
+                        old.copy(
+                            episodes = (old.episodes + n.episodes).distinctBy { it.id },
+                            nextPage = n.nextPage,
+                        )
+                    )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                detail.value = Loadable(old, error = errorMessage(e))
+            }
+        }
+
+    fun watch(id: String) {
+        watchJob?.cancel()
+        watch.value = Loadable(loading = true)
+        watchJob = viewModelScope.launch { load(watch) { repo.api.episode(id) } }
+    }
+
+    fun query(value: String, filter: String = catalog.value.filter) {
+        searchJob?.cancel()
+        catalogJob?.cancel()
+        catalog.value = CatalogState(query = value, filter = filter, loading = true)
+        searchJob =
+            viewModelScope.launch {
+                delay(if (value.isNotBlank()) 400 else 0)
+                loadCatalog(1)
+            }
+    }
+
+    fun moreCatalog() {
+        if (catalog.value.loading) return
+        val next = catalog.value.nextPage ?: return
+        catalogJob = viewModelScope.launch { loadCatalog(next) }
+    }
+
+    private suspend fun loadCatalog(page: Int) {
+        val old = catalog.value
+        catalog.value = old.copy(loading = true, error = null)
+        try {
+            val r =
+                if (old.query.isNotBlank()) repo.api.search(old.query, page)
+                else
+                    repo.api.catalog(
+                        page,
+                        old.filter.takeIf { it == "ongoing" || it == "completed" },
+                        if (old.filter == "popular") "popular" else null,
+                    )
+            catalog.value =
+                old.copy(
+                    items =
+                        ((if (page == 1) emptyList() else old.items) + r.items)
+                            .filter { it.id != null }
+                            .distinctBy { it.id },
+                    nextPage = r.nextPage,
+                    loading = false,
+                )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            catalog.value = old.copy(loading = false, error = errorMessage(e))
+        }
+    }
+
+    fun history() =
+        viewModelScope.launch {
+            history.value = Loadable(store.history())
+            load(history) { repo.history() }
+        }
+
+    fun favorites() =
+        viewModelScope.launch {
+            if (store.token == null)
+                favorites.value = Loadable(error = "Masuk untuk menyimpan favorit.")
+            else load(favorites) { repo.api.favorites().items }
+        }
+
+    fun toggleFavorite(d: AnimeDetail) =
+        viewModelScope.launch {
+            if (store.token == null) {
+                notice.value = "Masuk untuk menyimpan favorit."
+                return@launch
+            }
+            try {
+                val old = repo.api.favorites().items
+                if (old.any { it.animeId == d.id }) repo.api.unfavorite(mapOf("animeId" to d.id))
+                else repo.api.favorite(Favorite(d.id, d.title, d.poster))
+                val updated = repo.api.favorites().items
+                favorites.value = Loadable(updated)
+                try {
+                    val p = repo.api.preferences()
+                    store.push(
+                        repo.api.preferences(
+                            p.copy(followed_anime_ids = updated.map { it.animeId })
+                        )
+                    )
+                } catch (_: Exception) {}
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice.value = errorMessage(e)
+            }
+        }
+
+    fun accept() = viewModelScope.launch { store.accept() }
+
+    fun onboardingDone() = viewModelScope.launch { store.onboardingDone() }
+
+    fun guest() = viewModelScope.launch { store.guest() }
+
+    fun login(activity: Activity) =
+        viewModelScope.launch {
+            loginState.value = Loadable(loading = true)
+            try {
+                val challenge = repo.api.challenge()
+                val option =
+                    GetSignInWithGoogleOption.Builder(challenge.clientId)
+                        .setNonce(challenge.nonce)
+                        .build()
+                val r =
+                    CredentialManager.create(activity)
+                        .getCredential(
+                            activity,
+                            GetCredentialRequest.Builder().addCredentialOption(option).build(),
+                        )
+                val token = GoogleIdTokenCredential.createFrom(r.credential.data).idToken
+                val guest = store.history()
+                val s = repo.api.login(LoginBody(challenge.challengeId, token))
+                store.session(s)
+                settings.first { it.user?.id == s.user.id }
+                try {
+                    store.history(repo.api.sync(HistoryFeed(guest)).items)
+                } catch (_: Exception) {
+                    notice.value = "Sudah masuk. Sinkronisasi riwayat akan dicoba lagi."
+                }
+                loginState.value = Loadable(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: GetCredentialCancellationException) {
+                loginState.value = Loadable(error = "Login dibatalkan.")
+            } catch (e: Exception) {
+                loginState.value = Loadable(error = errorMessage(e))
+            }
+        }
+
+    fun refreshPush() =
+        viewModelScope.launch {
+            if (store.token != null)
+                try {
+                    store.push(repo.api.preferences())
+                } catch (_: Exception) {}
+        }
+
+    fun savePush(p: PushPreferences) =
+        viewModelScope.launch {
+            try {
+                store.push(repo.api.preferences(p))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice.value = errorMessage(e)
+            }
+        }
+
+    fun linkTelegram(open: (String) -> Unit) =
+        viewModelScope.launch {
+            try {
+                open(repo.api.telegramLink().url)
+            } catch (e: Exception) {
+                notice.value = errorMessage(e)
+            }
+        }
+
+    fun inbox() = viewModelScope.launch { inbox.value = store.inbox() }
+
+    fun logout() =
+        viewModelScope.launch {
+            try {
+                repo.logout()
+                favorites.value = Loadable()
+                history.value = Loadable()
+            } catch (e: Exception) {
+                notice.value = errorMessage(e)
+            }
+        }
+}

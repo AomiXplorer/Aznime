@@ -1,0 +1,243 @@
+package com.aznime.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.*
+import com.aznime.app.data.AnimeCard
+import com.aznime.app.player.NativePlayer
+import com.aznime.app.ui.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+
+class MainActivity : ComponentActivity() {
+    private val path = MutableStateFlow<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        path.value = intent.getStringExtra("path")
+        setContent {
+            AzNimeTheme {
+                val vm: MainViewModel = viewModel()
+                val pending by path.collectAsState()
+                AzNimeApp(vm, pending) { path.value = null }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        path.value = intent.getStringExtra("path")
+    }
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) {
+    val settings by vm.settings.collectAsState()
+    var splash by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(650)
+        splash = false
+    }
+    Box(Modifier.fillMaxSize().background(Canvas)) {
+        when {
+            splash || !settings.ready -> SplashScreen()
+            !settings.accepted -> Box(Modifier.safeDrawingPadding()) { Disclaimer { vm.accept() } }
+            !settings.onboarded ->
+                Box(Modifier.safeDrawingPadding()) { Onboarding { vm.onboardingDone() } }
+            settings.token == null && !settings.guest ->
+                Box(Modifier.safeDrawingPadding()) { LoginScreen(vm) { vm.guest() } }
+            else -> {
+                val nav = rememberNavController()
+                val entry by nav.currentBackStackEntryAsState()
+                val route = entry?.destination?.route ?: "home"
+                var fullscreen by remember { mutableStateOf(false) }
+                val snackbar = remember { SnackbarHostState() }
+                val notice by vm.notice.collectAsState()
+                val tabs = remember {
+                    listOf(
+                        Tab("home", "Beranda", Icons.Default.Home),
+                        Tab("catalog", "Katalog", Icons.Default.Search),
+                        Tab("schedule", "Jadwal", Icons.Default.CalendarMonth),
+                        Tab("history", "Riwayat", Icons.Default.History),
+                        Tab("account", "Akun", Icons.Default.PersonOutline),
+                    )
+                }
+                fun go(r: String) {
+                    nav.navigate(r) { launchSingleTop = true }
+                }
+                fun watch(id: String) {
+                    fullscreen = false
+                    go("watch/${Uri.encode(id)}")
+                }
+                fun card(c: AnimeCard) {
+                    c.id?.let {
+                        if (c.kind == "episode") watch(it) else go("anime/${Uri.encode(it)}")
+                    }
+                }
+                fun path(p: String) {
+                    when {
+                        Regex("^/anime/[a-zA-Z0-9._-]+$").matches(p) ->
+                            go("anime/${Uri.encode(p.substringAfterLast('/'))}")
+                        Regex("^/watch/[a-zA-Z0-9._-]+$").matches(p) ->
+                            watch(p.substringAfterLast('/'))
+                        else -> go("home")
+                    }
+                }
+                LaunchedEffect(pendingPath) {
+                    if (pendingPath != null) {
+                        path(pendingPath)
+                        consumePath()
+                    }
+                }
+                LaunchedEffect(notice) {
+                    notice?.let {
+                        snackbar.showSnackbar(it)
+                        vm.notice.value = null
+                    }
+                }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshPush() }
+                BackHandler(fullscreen) { fullscreen = false }
+                val watching = route.startsWith("watch/")
+                Scaffold(
+                    containerColor = Canvas,
+                    snackbarHost = { SnackbarHost(snackbar) },
+                    topBar = {
+                        if (!fullscreen && !watching)
+                            TopAppBar(
+                                title = { Brand() },
+                                navigationIcon = {
+                                    if (tabs.none { it.route == route })
+                                        IconButton(onClick = { nav.popBackStack() }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali")
+                                        }
+                                },
+                                actions = {
+                                    IconButton(onClick = { go("inbox") }) {
+                                        Icon(Icons.Default.NotificationsNone, "Notifikasi")
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas),
+                            )
+                    },
+                    bottomBar = {
+                        if (!fullscreen && !watching)
+                            NavigationBar(containerColor = Canvas, tonalElevation = 0.dp) {
+                                tabs.forEach { t ->
+                                    NavigationBarItem(
+                                        selected = route == t.route,
+                                        onClick = {
+                                            nav.navigate(t.route) {
+                                                popUpTo("home") { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = { Icon(t.icon, t.label, Modifier.size(22.dp)) },
+                                        label = { Text(t.label) },
+                                        colors =
+                                            NavigationBarItemDefaults.colors(
+                                                indicatorColor = Surface,
+                                                selectedIconColor = Accent,
+                                                selectedTextColor = Accent,
+                                            ),
+                                    )
+                                }
+                            }
+                    },
+                ) { padding ->
+                    NavHost(
+                        nav,
+                        startDestination = "home",
+                        modifier =
+                            if (fullscreen) Modifier.fillMaxSize()
+                            else Modifier.fillMaxSize().padding(padding),
+                    ) {
+                        composable("home") {
+                            HomeScreen(vm, ::card) { filter ->
+                                vm.query("", filter)
+                                go("catalog")
+                            }
+                        }
+                        composable("catalog") { CatalogScreen(vm, ::card) }
+                        composable("schedule") {
+                            ScheduleScreen(vm) { go("anime/${Uri.encode(it)}") }
+                        }
+                        composable("history") { HistoryScreen(vm, ::watch) }
+                        composable("account") {
+                            AccountScreen(vm, { go("login") }, { go("favorites") }, { go("inbox") })
+                        }
+                        composable("favorites") {
+                            FavoritesScreen(vm) { go("anime/${Uri.encode(it)}") }
+                        }
+                        composable("inbox") { InboxScreen(vm, ::path) }
+                        composable("login") {
+                            LaunchedEffect(settings.token) {
+                                if (settings.token != null) nav.popBackStack()
+                            }
+                            LoginScreen(vm) { nav.popBackStack() }
+                        }
+                        composable("anime/{id}") { back ->
+                            val id = back.arguments?.getString("id") ?: return@composable
+                            DetailScreen(id, vm, ::watch, ::card) { go("login") }
+                        }
+                        composable("watch/{id}") { back ->
+                            val id = back.arguments?.getString("id") ?: return@composable
+                            val s by vm.watch.collectAsState()
+                            LaunchedEffect(id, settings.token) { vm.watch(id) }
+                            when {
+                                s.loading -> LoadingPane()
+                                s.error != null ->
+                                    Column {
+                                        ErrorPane(s.error!!, { vm.watch(id) })
+                                        if (settings.token == null)
+                                            Button(
+                                                onClick = { go("login") },
+                                                modifier =
+                                                    Modifier.align(Alignment.CenterHorizontally),
+                                            ) {
+                                                Text("Masuk dengan Google")
+                                            }
+                                        TextButton(onClick = { nav.popBackStack() }) {
+                                            Text("Kembali")
+                                        }
+                                    }
+                                s.data != null ->
+                                    NativePlayer(
+                                        s.data!!,
+                                        vm,
+                                        fullscreen,
+                                        { fullscreen = it },
+                                        ::watch,
+                                    ) {
+                                        fullscreen = false
+                                        nav.popBackStack()
+                                    }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
