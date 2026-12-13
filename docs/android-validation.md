@@ -15,7 +15,7 @@ Validated 13 December 2026. This is a development build, not an approved public 
 | Real provider responses | Home 200 (5 featured, 20 latest, 14 ongoing, 10 completed, 5 popular); Monogatari detail 200 with 14 episodes; permitted episode 200 with iframe fallback |
 | Archive provider responses | Archive catalog 200 with nine entries; three detail/episode requests 200, but sampled episodes exposed iframe sources or no available source |
 | Direct native video playback | Not proven by those provider samples; do not report native streaming/server switching as device-verified |
-| Emulator | Android 10/API 29 x86_64 software emulator installed and launched the APK. Initial system UI ANR and emulator termination required a lighter configuration; the fresh-install QA instrumented test passed (1 test): disclaimer Accept, mascot existence, Skip, guest entry, Account and History navigation. Captured AndroidRuntime log contained no app crash; System UI and Google Play Services timeouts persisted in the software emulator, so physical-device testing remains necessary. Screenshot capture after System UI restarts was unreliable despite populated app accessibility semantics |
+| Emulator | Android 10/API 29 x86_64 software emulator installed and launched the APK. Initial system UI ANR and emulator termination required a lighter configuration; the fresh-install QA instrumented test passed (1 test): disclaimer Accept, mascot existence, Skip, guest entry, Account and History navigation. Captured AndroidRuntime log contained no app crash; System UI and Google Play Services timeouts persisted in the software emulator, so physical-device testing remains necessary. Home typography, real provider posters and bottom navigation were visually inspected after waking/unlocking the emulator; a dark-status-bar icon contrast issue was found and corrected |
 | Real Google sign-in | Not run: Android OAuth package/signing SHA registration is outstanding |
 | Real FCM/Telegram delivery | Not run; user confirmed no Firebase project exists. No live broadcast was sent |
 | Live notification migration | Not applied; previous confirmation expired. Local migration ran in real PostgreSQL-compatible PGlite tests, including RLS/privilege checks |
@@ -23,7 +23,7 @@ Validated 13 December 2026. This is a development build, not an approved public 
 | Production native HTTP access | Cloudflare browser challenge blocks native clients; proposed narrow exception was rejected by automatic approval review and remains unapplied |
 | Release signing | No owner-controlled production keystore supplied; no signed release APK is claimed |
 
-The supplied debug APK SHA-256 is `081eecc28d494a110c6a7015a67b531a841d1b7d1d1537c9f7ceb8535557f211`. Its development certificate SHA-1 is `E4:BB:71:0C:27:9E:7C:1A:BB:4A:D9:FD:5E:B4:4E:9A:7F:A8:49:87`. This development certificate is not the production release identity.
+The supplied debug APK SHA-256 is `385762a1dce03d1a35195c553b67c7d8248b7313c2ea5c7d973e50a4289c19e8`. Its development certificate SHA-1 is `E4:BB:71:0C:27:9E:7C:1A:BB:4A:D9:FD:5E:B4:4E:9A:7F:A8:49:87`. This development certificate is not the production release identity.
 
 ## Security review
 
