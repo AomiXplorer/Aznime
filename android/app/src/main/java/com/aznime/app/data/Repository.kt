@@ -55,6 +55,10 @@ class Repository(cacheDir: File, val store: LocalStore) {
                 chain.proceed(b.build())
             }
             .build()
+    // Metadata requests are bounded; an active video response can last much longer.
+    // Media3 manages buffering, retries and cancellation. Keep read/connect timeouts,
+    // but do not expire a healthy stream or fill the metadata disk cache with video.
+    val mediaHttp = http.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).cache(null).build()
     val api: AccountApi =
         Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)

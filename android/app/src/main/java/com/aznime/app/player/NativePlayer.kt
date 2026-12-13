@@ -52,7 +52,7 @@ fun NativePlayer(
     var heights by remember { mutableStateOf<List<Int>>(emptyList()) }
     var resume by remember(e.id) { mutableStateOf<Pair<Long, Boolean>?>(null) }
     val sourceFactory =
-        remember(e.id) { OkHttpDataSource.Factory(vm.repo.http).setUserAgent("AzNime-Android") }
+        remember(e.id) { OkHttpDataSource.Factory(vm.repo.mediaHttp).setUserAgent("AzNime-Android") }
     val player =
         remember(e.id) {
             ExoPlayer.Builder(activity.applicationContext)

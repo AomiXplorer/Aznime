@@ -1,46 +1,51 @@
 # Android validation and rollout status
 
-Validated 13 December 2026. This is a development build, not an approved public release. The user subsequently clarified that public anime fetching must execute directly in Kotlin. The current implementation uses `data/sources/` and a separate `AccountApi`; results for the earlier backend-driven APK below are historical until superseded by the direct-source validation section.
+This is a development build on `feat/native-android`, reviewed in PR #22. Website production has not been merged or redeployed by this branch. Public anime data is fetched and extracted directly in Kotlin; account operations retain trusted-server authorization.
 
-| Check | Actual result |
+## Actual checks
+
+| Check | Result |
 |---|---|
-| Backend unit/integration suite | 161 passed, zero failed, using `node --import tsx --test lib/*.test.ts lib/**/*.test.ts` |
-| New mobile security/database tests | 12 passed; bearer ownership, nonce replay/concurrent login, verified email, expired sessions, Redis failure, preference validation, SQL enqueue/leases, device ownership changes, Telegram linking and RLS privileges |
-| Android JVM contract tests | 5 passed, zero failed |
-| Android build | Debug and isolated QA APKs built successfully; instrumented QA test APK compiled |
-| Android lint | Zero errors; six warnings (dependency updates, optional KTX style and credential-manager detector warning; credential types are explicitly checked) |
-| Website TypeScript and production build | Passed |
-| APK signature/manifest | `apksigner verify` passed; package `com.aznime.app`, min SDK 26, target/compile SDK 35 |
-| Local real HTTP API | config 200; unauthenticated history/favorites/push preferences 401; malformed detail ID 400 |
-| Real provider responses | Home 200 (5 featured, 20 latest, 14 ongoing, 10 completed, 5 popular); Monogatari detail 200 with 14 episodes; permitted episode 200 with iframe fallback |
-| Archive provider responses | Archive catalog 200 with nine entries; three detail/episode requests 200, but sampled episodes exposed iframe sources or no available source |
-| Direct native video playback | Not proven by those provider samples; do not report native streaming/server switching as device-verified |
-| Emulator | Android 10/API 29 x86_64 software emulator installed and launched the APK. Initial system UI ANR and emulator termination required a lighter configuration; the fresh-install QA instrumented test passed (1 test): disclaimer Accept, mascot existence, Skip, guest entry, Account and History navigation. Captured AndroidRuntime log contained no app crash; System UI and Google Play Services timeouts persisted in the software emulator, so physical-device testing remains necessary. Home typography, real provider posters and bottom navigation were visually inspected after waking/unlocking the emulator; a dark-status-bar icon contrast issue was found and corrected |
-| Real Google sign-in | Not run: Android OAuth package/signing SHA registration is outstanding |
-| Real FCM/Telegram delivery | Not run; user confirmed no Firebase project exists. No live broadcast was sent |
-| Live notification migration | Applied successfully to Supabase, version 20261213165757. All six new tables have RLS; anon/authenticated table reads and all three RPC calls are denied, while service_role access is granted. Existing owner/history row counts remained 19/113 |
-| Supabase health | Existing `aznime-history` project is ACTIVE_HEALTHY; existing account/library tables retain RLS |
-| Production native HTTP access | Cloudflare browser challenge blocks native clients; proposed narrow exception was rejected by automatic approval review and remains unapplied |
-| Release signing | No owner-controlled production keystore supplied; no signed release APK is claimed |
+| Backend tests | 161 passed, zero failed (`node --import tsx --test lib/*.test.ts lib/**/*.test.ts`) |
+| Android JVM tests | 19 passed, zero failed/skipped: five account contracts, 12 source/security/parser tests, two opt-in real-network tests |
+| Direct source live checks | 18 latest, five featured, 29 catalog entries, seven schedule days, 12 detail episodes, five search matches; poster HTTP 200 JPEG and media HTTP 206 MP4 |
+| Nimegami/BerkasDrive live checks | Overlord resolved from a legacy identifier; 13 episodes, six direct sources and one iframe fallback; BerkasDrive HTTP 206 MP4 |
+| Independence from AzNime public API | Live source tests reject every request to `aznime.com`; Android account interface has no public anime/media methods |
+| Android build | Debug, isolated QA and QA instrumentation APKs built successfully |
+| Android lint | Zero errors, ten warnings: dependency versions, optional KTX style, and Google Credential Manager detector (credential types are explicitly validated) |
+| Website lint/TypeScript/production build | Passed after the direct-source privacy disclosure update |
+| APK signature | `apksigner verify` passed; `com.aznime.app`, min SDK 26, compile/target SDK 35 |
+| Current direct-source emulator | Real Media3 frame rendering, seek, quality, speed, fullscreen and background pause are being checked separately; a JVM HTTP response is not proof of decoded video |
+| Earlier emulator run | One fresh-install onboarding/navigation test passed on Android 10/API 29. Disclaimer, mascot, Skip, guest, Account and History were exercised. This run used the earlier backend data adapter and is historical |
+| Google sign-in | Not device-tested: Android OAuth package/signing registration and reachable production account API remain outstanding |
+| FCM/Telegram delivery | Not tested; no Firebase project is connected and no broadcast was sent |
+| Supabase migration | Applied `20261213165757_android_notifications`; all six new tables have RLS, no anon/authenticated SELECT, and service-role table access. All three privileged RPCs deny anon/authenticated execution. Existing owner/history counts remained 19/113 |
+| Production firewall | Unchanged. The earlier proposed browser-check exception was rejected by automatic approval review. The user requested direct Kotlin sources instead; no exception was authorized or applied |
+| Release identity | No owner release keystore supplied; this is a development APK |
 
-The supplied debug APK SHA-256 is `385762a1dce03d1a35195c553b67c7d8248b7313c2ea5c7d973e50a4289c19e8`. Its development certificate SHA-1 is `E4:BB:71:0C:27:9E:7C:1A:BB:4A:D9:FD:5E:B4:4E:9A:7F:A8:49:87`. This development certificate is not the production release identity.
+## APK identity
+
+SHA-256: `1a42ebccf7e7b555e8711c0e06133c9f6a27dd5de63e3af34d9fe73c9526748a`.
+
+Development signing certificate SHA-1: `72:52:71:EF:B4:A5:5B:65:00:9E:D1:1D:AA:36:7F:3C:0D:E0:18:AC`.
+
+This rebuilt development certificate differs from the earlier APK. An Android installation signed by another certificate cannot be upgraded in place. Keep that older installation's local data until it can be safely synchronized/exported; do not silently uninstall it. Register the current certificate for development Google OAuth only. A stable owner-controlled release certificate is still required.
 
 ## Security review
 
-- No Supabase/Redis/service-account/Google client-secret/bot-token credentials were added to Android source, mobile config or API error responses. Modified-file secret scan passed. Public Firebase app options are explicitly whitelisted.
-- Google validation uses the official server SDK. Tests double the upstream verification result to exercise application decisions; those tests do not substitute for an actual signed-in Google device test.
-- Browser sessions and cookies are not accepted as mobile bearer sessions. Session tokens are opaque and hashed in Redis, encrypted in Android Keystore, revoked on logout and checked for expiry. Authentication failures never grant access.
-- Persistent operations derive the user ID from the verified server session. Notification SQL denies anon/authenticated roles and privileged RPC calls. Ownership is checked again when devices change accounts and when Android receives a message.
-- Media/image relays reuse existing allowlists and range/size limits. Bearer headers are attached only to the exact backend scheme/host/port and mobile path. Iframe-only URLs use an explicit browser action.
-- Incoming notification paths are restricted to internal anime/watch routes. Telegram links are random, single-use, short-lived and private-chat only. Admin broadcasts use existing administrator authorization.
-- Requests, queues, caches and local history/inbox storage are bounded. Redis failures keep the website's public-read policy while authenticated requests fail closed. Database failures return safe errors.
-- Backup exclusions cover files, preferences, databases and device-transfer domains. No security checks, production firewall rules or website authorization rules were disabled.
+- No Supabase service-role key, Redis token, Google client secret, FCM private key or Telegram bot token is in Android source/config. Personal-data operations derive ownership from a verified server session.
+- Google server verification checks signature, audience, issuer, expiry, verified email and a single-use nonce. Unit-test verification doubles do not replace a real Google device login.
+- Opaque mobile sessions are hashed in Redis, encrypted with Android Keystore locally, expire and are revoked on logout. Browser cookies are not mobile bearer sessions.
+- Backend authorization is attached only to the exact trusted origin/port and mobile path. Direct provider/media requests do not receive that bearer token. Provider redirects retain source policies; text payloads, concurrency, caches and local storage are bounded.
+- Source adapters parse public pages without executing provider JavaScript. BerkasDrive routes and episode associations are checked. Iframe-only providers require an explicit external-browser action.
+- Notification tables/RPCs deny public access; device account changes and incoming recipient IDs are checked. Telegram linking is random, short-lived, one-use and private-chat only. Broadcasts require existing administrator authorization.
+- Backup/transfer exclusions cover private local data. CI's optional outbound proxy/CA setup is confined to test tooling and is not included in production APK networking. No TLS validation, production firewall or backend authentication protection was disabled.
 
-## Before public rollout
+## Remaining rollout work
 
-Create/connect the owner's Firebase project and register the actual Android app/OAuth certificate; configure trusted-server FCM credentials and Telegram username; apply the additive SQL migration through an approved workflow; obtain explicit authorization for the narrowly scoped Cloudflare browser-check exception; deploy and test production API access; then verify Google login, direct native playback, notification permission/preferences/receipt, Telegram linking, scheduler retries and lifecycle behavior on a physical device. Register a real release signing identity before distributing a release APK.
+Register the Android package and stable signing identity in the owner's Google project. Provide a Firebase project/app and trusted-server FCM credentials, configure Telegram username and scheduler credentials, deploy and verify the account backend through an authorized production access policy, and test real sign-in, personal-library synchronization, notification permission/receipt, Telegram linking and queue retries. Public anime browsing does not require a Cloudflare exception; private account connectivity remains unresolved.
 
-No claims of complete production readiness, end-to-end push delivery or universal provider playback are made while these checks remain open. Website production remains on its existing branch; native source is isolated on `feat/native-android`.
+Verify actual playback and lifecycle on a physical Android device before public release. Providers and codecs vary, so one successful episode does not guarantee all sources. Retain existing user/history data and the already-applied notification schema during any rollback.
 
 ## Changed and added files
 
@@ -49,14 +54,20 @@ No claims of complete production readiness, end-to-end push delivery or universa
 - `android/README.md`
 - `android/app/build.gradle.kts`
 - `android/app/proguard-rules.pro`
+- `android/app/src/androidTest/java/com/aznime/app/NativePlaybackTest.kt`
 - `android/app/src/androidTest/java/com/aznime/app/OnboardingTest.kt`
 - `android/app/src/main/AndroidManifest.xml`
 - `android/app/src/main/java/com/aznime/app/AzNimeApplication.kt`
 - `android/app/src/main/java/com/aznime/app/MainActivity.kt`
-- `android/app/src/main/java/com/aznime/app/data/Api.kt`
+- `android/app/src/main/java/com/aznime/app/data/AccountApi.kt`
 - `android/app/src/main/java/com/aznime/app/data/LocalStore.kt`
 - `android/app/src/main/java/com/aznime/app/data/Models.kt`
 - `android/app/src/main/java/com/aznime/app/data/Repository.kt`
+- `android/app/src/main/java/com/aznime/app/data/sources/HidoriSource.kt`
+- `android/app/src/main/java/com/aznime/app/data/sources/NativeAnimeRepository.kt`
+- `android/app/src/main/java/com/aznime/app/data/sources/NimegamiSource.kt`
+- `android/app/src/main/java/com/aznime/app/data/sources/SourceHttp.kt`
+- `android/app/src/main/java/com/aznime/app/data/sources/SourceParsing.kt`
 - `android/app/src/main/java/com/aznime/app/notifications/AzNimeMessagingService.kt`
 - `android/app/src/main/java/com/aznime/app/player/NativePlayer.kt`
 - `android/app/src/main/java/com/aznime/app/ui/Components.kt`
@@ -74,6 +85,8 @@ No claims of complete production readiness, end-to-end push delivery or universa
 - `android/app/src/qa/AndroidManifest.xml`
 - `android/app/src/qa/res/xml/qa_network_security.xml`
 - `android/app/src/test/java/com/aznime/app/ApiContractTest.kt`
+- `android/app/src/test/java/com/aznime/app/data/sources/NativeLiveTest.kt`
+- `android/app/src/test/java/com/aznime/app/data/sources/NativeSourceTest.kt`
 - `android/build.gradle.kts`
 - `android/gradle.properties`
 - `android/gradle/wrapper/gradle-wrapper.jar`
@@ -86,6 +99,7 @@ No claims of complete production readiness, end-to-end push delivery or universa
 - `app/privacy/page.tsx`
 - `docs/android-backend.md`
 - `docs/android-initial-audit.md`
+- `docs/android-native-sources.md`
 - `docs/android-validation.md`
 - `lib/mobile/auth.test.ts`
 - `lib/mobile/auth.ts`
@@ -99,13 +113,3 @@ No claims of complete production readiness, end-to-end push delivery or universa
 - `package-lock.json`
 - `package.json`
 - `supabase/migrations/20261213165757_android_notifications.sql`
-
-## Direct Kotlin source revision
-
-Public browsing, search, filtering, schedule, anime details, episode extraction, posters and video URLs now use Kotlin/OkHttp/Jsoup source adapters. No anime, image or video calls to AzNime remain in Android’s main source. The Retrofit interface now contains account operations only. Google sessions and personal library synchronization retain server authorization.
-
-The first direct-source live JVM test passed with real responses: 18 latest entries, 29 catalog entries, seven schedule days, 12 detail episodes, five search results, a 200 JPEG poster, and a direct 206 MP4 media response. Only v10.hidoristream.online, nimegami.id and the provider’s media host were contacted; requests to aznime.com were explicitly rejected by the test interceptor. A hero-link parsing issue was identified and fixed; the repeat live test returned five featured entries. Source unit tests cover HTTP cancellation, redirect policy, filters/pagination, search escaping, base64 players, episode access checks, React fragments/Flight data, episode-specific BerkasDrive extraction and safe title deduplication.
-
-These are real network/parser checks, not proof of native video decoding or of every upstream server. Fresh emulator playback validation for the direct-source APK is pending. The previous successful onboarding emulator run tested the earlier data adapter.
-
-The new notification schema is now applied on Supabase (20261213165757). Live checks confirmed six RLS-enabled tables, no anon/authenticated table reads or privileged RPC execution, and trusted service-role privileges. Existing owner/history row counts remained 19/113. The older unapplied-migration status above is superseded.
