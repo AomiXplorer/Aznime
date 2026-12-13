@@ -34,6 +34,8 @@ export interface QualityControl {
   options: { index: number; label: string }[];
   /** -1 = otomatis. */
   current: number;
+  /** File MP4 terpisah tidak mendukung pergantian bitrate otomatis. */
+  automatic?: boolean;
   onSelect: (index: number) => void;
 }
 
@@ -843,7 +845,7 @@ export function DirectControls({
             <>
               <p className="mb-1.5 mt-3.5 text-[12px] text-zinc-400">Kualitas</p>
               <div className="flex flex-wrap gap-1">
-                {[{ index: -1, label: 'Otomatis' }, ...quality.options].map((option) => (
+                {[...(quality.automatic === false ? [] : [{ index: -1, label: 'Otomatis' }]), ...quality.options].map((option) => (
                   <button
                     key={option.index}
                     type="button"

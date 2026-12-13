@@ -26,6 +26,8 @@ import { ReportDialog } from './player/ReportDialog';
 import { EpisodePicker } from './player/EpisodePicker';
 import { copyText } from './player/copy';
 import { safeStorage } from './player/format';
+import { berkasDriveQualities, isBerkasDriveVideo, resumeAfterQualityChange } from '@/lib/player-quality';
+import type { PlaybackSnapshot } from '@/lib/player-quality';
 
 interface VideoPlayerProps {
   title: string;
@@ -296,27 +298,50 @@ export function VideoPlayer({
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<HlsType | null>(null);
+  const qualityResumeRef = useRef<PlaybackSnapshot | null>(null);
   const copyTimer = useRef<number | undefined>(undefined);
   const reportTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const activeServer = selectedIdx !== null ? effectiveServers[selectedIdx] || null : null;
+  const fileQualities = useMemo(() => berkasDriveQualities(effectiveServers), [effectiveServers]);
+  const activeBerkasDrive = Boolean(activeServer && isBerkasDriveVideo(activeServer));
 
   const prevTarget = useMemo(() => toTarget(navigation.prev), [navigation.prev]);
   const nextTarget = useMemo(() => toTarget(navigation.next), [navigation.next]);
 
   const selectQuality = useCallback((index: number) => {
+    if (activeBerkasDrive) {
+      if (index === selectedIdx || !fileQualities.some((option) => option.index === index)) return;
+      const video = videoRef.current;
+      if (!video) return;
+      // Retain the original position if another quality is picked before loading finishes.
+      qualityResumeRef.current ??= { time: video.currentTime, paused: video.paused, rate: video.playbackRate };
+      triedRef.current.add(index);
+      setNotice(null);
+      setIsLoading(true);
+      setMediaError(null);
+      setServerErrors((prev) => {
+        const next = new Set(prev);
+        next.delete(index);
+        return next;
+      });
+      setSelectedIdx(index);
+      return;
+    }
     const hls = hlsRef.current;
     if (!hls) return;
     hls.currentLevel = index;
     setQualityLevel(index);
-  }, []);
+  }, [activeBerkasDrive, selectedIdx, fileQualities]);
 
   const quality = useMemo<QualityControl | null>(
     () =>
-      qualityOptions.length > 1
+      activeBerkasDrive && fileQualities.length > 1
+        ? { options: fileQualities, current: selectedIdx ?? -1, automatic: false, onSelect: selectQuality }
+        : qualityOptions.length > 1
         ? { options: qualityOptions, current: qualityLevel, onSelect: selectQuality }
         : null,
-    [qualityOptions, qualityLevel, selectQuality]
+    [activeBerkasDrive, fileQualities, selectedIdx, qualityOptions, qualityLevel, selectQuality]
   );
 
   const advanceToNext = useCallback(
@@ -325,6 +350,7 @@ export function VideoPlayer({
       const next = playable.map((p) => p.i).find((i) => !triedRef.current.has(i));
       if (next === undefined) return false;
       triedRef.current.add(next);
+      if (!isBerkasDriveVideo(effectiveServers[next])) qualityResumeRef.current = null;
       setNotice(`${reason} Pindah ke ${displayServerName(effectiveServers[next])}.`);
       setSelectedIdx(next);
       return true;
@@ -364,6 +390,12 @@ export function VideoPlayer({
     let cancelled = false;
     let hls: HlsType | null = null;
     const url = activeServer.url;
+    const snapshot = isBerkasDriveVideo(activeServer) ? qualityResumeRef.current : null;
+    const stopResume = snapshot
+      ? resumeAfterQualityChange(videoEl, snapshot, () => {
+          if (qualityResumeRef.current === snapshot) qualityResumeRef.current = null;
+        })
+      : undefined;
 
     const fail = (message: string) => {
       if (cancelled) return;
@@ -419,6 +451,7 @@ export function VideoPlayer({
 
     return () => {
       cancelled = true;
+      stopResume?.();
       hls?.destroy();
       hlsRef.current = null;
       videoEl.removeAttribute('src');
@@ -528,6 +561,7 @@ export function VideoPlayer({
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   const pickManually = (idx: number) => {
+    qualityResumeRef.current = null;
     manualRef.current = true;
     triedRef.current.add(idx);
     setNotice(null);
@@ -544,6 +578,7 @@ export function VideoPlayer({
   };
 
   const retryActive = () => {
+    qualityResumeRef.current = null;
     setMediaError(null);
     setNotice(null);
     if (selectedIdx !== null) {
@@ -671,7 +706,7 @@ export function VideoPlayer({
                     className="h-full w-full bg-black"
                   />
                   <DirectControls
-                    key={`${selectedIdx}-${reloadKey}`}
+                    key={`${activeBerkasDrive ? 'berkasdrive' : selectedIdx}-${reloadKey}`}
                     videoRef={videoRef}
                     title={title}
                     seriesTitle={seriesTitle}
@@ -809,16 +844,20 @@ export function VideoPlayer({
                 className="no-scrollbar flex snap-x snap-mandatory items-center gap-2 overflow-x-auto px-3 pb-3"
               >
                 {effectiveServers.map((server, idx) => {
-                  const active = idx === selectedIdx;
-                  const status = serverStatus(idx, server);
+                  const grouped = isBerkasDriveVideo(server) && fileQualities.length > 0;
+                  if (grouped && idx !== fileQualities[0].index) return null;
+                  const active = grouped ? activeBerkasDrive : idx === selectedIdx;
+                  const choiceIdx = grouped && active && selectedIdx !== null ? selectedIdx : idx;
+                  const status = serverStatus(choiceIdx, effectiveServers[choiceIdx]);
+                  const label = grouped ? 'BerkasDrive' : displayServerName(server);
                   return (
                     <button
                       key={`${server.name}-${idx}`}
                       type="button"
                       aria-pressed={active}
                       disabled={!server.available || !server.url}
-                      onClick={() => pickManually(idx)}
-                      title={status.label ? `${displayServerName(server)}: ${status.label}` : displayServerName(server)}
+                      onClick={() => pickManually(choiceIdx)}
+                      title={status.label ? `${label}: ${status.label}` : label}
                       className={cn(
                         'inline-flex h-9 shrink-0 snap-start cursor-pointer items-center gap-1.5 rounded-md border px-3 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60 disabled:cursor-not-allowed disabled:opacity-40',
                         active
@@ -829,7 +868,7 @@ export function VideoPlayer({
                       {status.dot ? (
                         <span className={cn('size-1.5 shrink-0 rounded-full', status.dot)} aria-hidden="true" />
                       ) : null}
-                      <span className="whitespace-nowrap">{displayServerName(server)}</span>
+                      <span className="whitespace-nowrap">{label}</span>
                       {status.label && active ? (
                         <span className="whitespace-nowrap text-[10px] font-normal text-zinc-400">
                           {status.label}
