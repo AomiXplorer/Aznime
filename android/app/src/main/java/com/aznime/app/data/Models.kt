@@ -50,6 +50,7 @@ data class VideoServer(
     val url: String? = null,
     val native: Boolean = false,
     val provider: String? = null,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 data class WatchEpisode(

@@ -1,6 +1,7 @@
 package com.aznime.app.data
 
 import com.aznime.app.BuildConfig
+import com.aznime.app.data.sources.*
 import com.google.gson.Gson
 import java.io.*
 import java.util.concurrent.*
@@ -34,6 +35,15 @@ class Repository(cacheDir: File, val store: LocalStore) {
                             else "*/*",
                         )
                 val target = chain.request().url
+                if (chain.request().header("Referer") == null) {
+                    if (target.host == "nimegami.id" || target.host.endsWith(".berkasdrive.com"))
+                        b.header("Referer", "https://nimegami.id/")
+                    else if (
+                        target.host.endsWith(".hidoristream.online") ||
+                            target.host == "hidoristream.online"
+                    )
+                        b.header("Referer", "https://v10.hidoristream.online/")
+                }
                 val origin = BuildConfig.API_BASE_URL.toHttpUrl()
                 if (
                     target.scheme == origin.scheme &&
@@ -45,13 +55,26 @@ class Repository(cacheDir: File, val store: LocalStore) {
                 chain.proceed(b.build())
             }
             .build()
-    val api: AzNimeApi =
+    val api: AccountApi =
         Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
             .client(http)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-            .create(AzNimeApi::class.java)
+            .create(AccountApi::class.java)
+    val anime =
+        NativeAnimeRepository(
+            SourceHttp(http),
+            authorize = { number ->
+                val parsed = number?.toDoubleOrNull()
+                if (parsed == null || parsed > 3) {
+                    if (store.token == null)
+                        throw SourceException("Episode ini memerlukan login.", 401)
+                    api.me() // Validate the session server-side; media still comes directly from
+                    // the provider.
+                }
+            },
+        )
     private val locks = Array(32) { Mutex() }
     private val cache = ConcurrentHashMap<String, Pair<Long, Any>>()
 
@@ -117,6 +140,7 @@ class Repository(cacheDir: File, val store: LocalStore) {
 
 fun errorMessage(e: Throwable): String =
     when (e) {
+        is SourceException -> e.message ?: "Sumber anime belum tersedia."
         is HttpException ->
             runCatching {
                     Gson().fromJson(e.response()?.errorBody()?.string(), Map::class.java)["error"]

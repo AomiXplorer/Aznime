@@ -2,31 +2,9 @@ package com.aznime.app.data
 
 import retrofit2.http.*
 
-interface AzNimeApi {
-    @GET("api/mobile/v1/filters") suspend fun filters(): Map<String, List<FilterOption>>
-
+/** Trusted account operations only. Anime providers are implemented in data/sources. */
+interface AccountApi {
     @GET("api/mobile/v1/config") suspend fun config(): AppConfig
-
-    @GET("api/mobile/v1/home") suspend fun home(): HomeFeed
-
-    @GET("api/mobile/v1/catalog")
-    suspend fun catalog(
-        @Query("page") page: Int = 1,
-        @Query("status") status: String? = null,
-        @Query("order") order: String? = null,
-        @Query("genre") genre: String? = null,
-        @Query("type") type: String? = null,
-    ): CatalogPage
-
-    @GET("api/mobile/v1/search")
-    suspend fun search(@Query("q") query: String, @Query("page") page: Int = 1): CatalogPage
-
-    @GET("api/mobile/v1/anime/{id}")
-    suspend fun anime(@Path("id") id: String, @Query("page") page: Int = 1): AnimeDetail
-
-    @GET("api/mobile/v1/episode/{id}") suspend fun episode(@Path("id") id: String): WatchEpisode
-
-    @GET("api/mobile/v1/schedule") suspend fun schedule(): ScheduleFeed
 
     @POST("api/mobile/v1/auth/challenge") suspend fun challenge(): Challenge
 

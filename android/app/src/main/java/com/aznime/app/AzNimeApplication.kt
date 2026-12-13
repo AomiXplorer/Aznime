@@ -1,12 +1,14 @@
 package com.aznime.app
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import com.aznime.app.data.*
 import com.aznime.app.notifications.PushRegistration
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-class AzNimeApplication : Application() {
+class AzNimeApplication : Application(), ImageLoaderFactory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     lateinit var store: LocalStore
         private set
@@ -29,4 +31,7 @@ class AzNimeApplication : Application() {
                 }
         }
     }
+
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this).okHttpClient(repository.http).crossfade(true).build()
 }

@@ -1,6 +1,6 @@
 # Android validation and rollout status
 
-Validated 13 December 2026. This is a development build, not an approved public release.
+Validated 13 December 2026. This is a development build, not an approved public release. The user subsequently clarified that public anime fetching must execute directly in Kotlin. The current implementation uses `data/sources/` and a separate `AccountApi`; results for the earlier backend-driven APK below are historical until superseded by the direct-source validation section.
 
 | Check | Actual result |
 |---|---|
@@ -18,7 +18,7 @@ Validated 13 December 2026. This is a development build, not an approved public 
 | Emulator | Android 10/API 29 x86_64 software emulator installed and launched the APK. Initial system UI ANR and emulator termination required a lighter configuration; the fresh-install QA instrumented test passed (1 test): disclaimer Accept, mascot existence, Skip, guest entry, Account and History navigation. Captured AndroidRuntime log contained no app crash; System UI and Google Play Services timeouts persisted in the software emulator, so physical-device testing remains necessary. Home typography, real provider posters and bottom navigation were visually inspected after waking/unlocking the emulator; a dark-status-bar icon contrast issue was found and corrected |
 | Real Google sign-in | Not run: Android OAuth package/signing SHA registration is outstanding |
 | Real FCM/Telegram delivery | Not run; user confirmed no Firebase project exists. No live broadcast was sent |
-| Live notification migration | Not applied; previous confirmation expired. Local migration ran in real PostgreSQL-compatible PGlite tests, including RLS/privilege checks |
+| Live notification migration | Applied successfully to Supabase, version 20261213165757. All six new tables have RLS; anon/authenticated table reads and all three RPC calls are denied, while service_role access is granted. Existing owner/history row counts remained 19/113 |
 | Supabase health | Existing `aznime-history` project is ACTIVE_HEALTHY; existing account/library tables retain RLS |
 | Production native HTTP access | Cloudflare browser challenge blocks native clients; proposed narrow exception was rejected by automatic approval review and remains unapplied |
 | Release signing | No owner-controlled production keystore supplied; no signed release APK is claimed |
@@ -98,4 +98,14 @@ No claims of complete production readiness, end-to-end push delivery or universa
 - `lib/telegram.ts`
 - `package-lock.json`
 - `package.json`
-- `supabase/migrations/20261213120054_android_notifications.sql`
+- `supabase/migrations/20261213165757_android_notifications.sql`
+
+## Direct Kotlin source revision
+
+Public browsing, search, filtering, schedule, anime details, episode extraction, posters and video URLs now use Kotlin/OkHttp/Jsoup source adapters. No anime, image or video calls to AzNime remain in Android’s main source. The Retrofit interface now contains account operations only. Google sessions and personal library synchronization retain server authorization.
+
+The first direct-source live JVM test passed with real responses: 18 latest entries, 29 catalog entries, seven schedule days, 12 detail episodes, five search results, a 200 JPEG poster, and a direct 206 MP4 media response. Only v10.hidoristream.online, nimegami.id and the provider’s media host were contacted; requests to aznime.com were explicitly rejected by the test interceptor. A hero-link parsing issue was identified and fixed; the repeat live test returned five featured entries. Source unit tests cover HTTP cancellation, redirect policy, filters/pagination, search escaping, base64 players, episode access checks, React fragments/Flight data, episode-specific BerkasDrive extraction and safe title deduplication.
+
+These are real network/parser checks, not proof of native video decoding or of every upstream server. Fresh emulator playback validation for the direct-source APK is pending. The previous successful onboarding emulator run tested the earlier data adapter.
+
+The new notification schema is now applied on Supabase (20261213165757). Live checks confirmed six RLS-enabled tables, no anon/authenticated table reads or privileged RPC execution, and trusted service-role privileges. Existing owner/history row counts remained 19/113. The older unapplied-migration status above is superseded.

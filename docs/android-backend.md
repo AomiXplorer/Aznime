@@ -1,6 +1,8 @@
 # Native Android backend
 
-The additive `/api/mobile/v1/` API reuses the website's anime providers, title deduplication, episode access policy, history/favorite services and allowlisted image/media relays. Existing browser API contracts and account persistence flags are preserved. Production history remains in Supabase; account profiles/favorites retain their existing configured provider. This work does not silently migrate those records.
+The current Android app fetches public anime directly from Hidori/Nimegami through Kotlin source adapters and streams provider media directly with Media3. It does not call the website for anime discovery, parsing, posters or video relaying. `AccountApi` exposes only trusted account/session/library/notification operations.
+
+The additive `/api/mobile/v1/` public anime endpoints remain compatible for earlier development clients, but are not called by the current Android app. They reuse the website's providers, deduplication and allowlisted relays. Existing browser API contracts and account persistence flags are preserved. Production history remains in Supabase; account profiles/favorites retain their existing configured provider. This work does not silently migrate those records.
 
 | Method | Endpoint after `/api/mobile/v1/` | Contract |
 |---|---|---|
@@ -27,7 +29,7 @@ Writes accept at most 32 KiB JSON. Every user operation derives identity from th
 
 ## PostgreSQL
 
-Apply `supabase/migrations/20261213120054_android_notifications.sql` through the owner's normal approved migration workflow. It adds six tables: preferences, devices, Telegram links, global settings, events and deliveries. All have RLS; anon/authenticated/public privileges are revoked. Only trusted service-role backend operations can use the tables or RPCs. Existing user IDs are anchored in the library owner table, compatible with the current history-only migration.
+`supabase/migrations/20261213165757_android_notifications.sql` was applied successfully to the active `aznime-history` project and verified against live privileges/RLS. Its filename matches the server migration history. Do not replay this creation script on that existing project. Historical hybrid migration timestamps predate the current server history; reconcile those separately before using a blanket CLI database push. It adds six tables: preferences, devices, Telegram links, global settings, events and deliveries. All have RLS; anon/authenticated/public privileges are revoked. Only trusted service-role backend operations can use the tables or RPCs. Existing user IDs are anchored in the library owner table, compatible with the current history-only migration.
 
 Enqueue is idempotent by event ID. Delivery claims use `FOR UPDATE SKIP LOCKED`, 2-minute leases, at most five attempts and a one-day delivery lifetime. User/category/followed-anime/global preferences are checked at enqueue and again at claim. A delivery remains bound to the original owner even if a device changes accounts. The Android recipient independently checks owner and preferences. This is at-least-once delivery: a crash after FCM accepts a message can retry, so the app deduplicates event IDs. FCM delivery is not guaranteed by Google and force-stopped apps may not receive messages until reopened.
 
@@ -55,10 +57,10 @@ The app creates a 5-minute code, bound server-side to the signed-in account. Onl
 
 ## Rollout and rollback
 
-1. Preserve existing environment values; apply and validate the additive SQL migration.
+1. Preserve existing environment values; verify the already-applied notification migration and its RLS/privileges.
 2. Register Android OAuth signing SHA/package and the real Firebase app; configure required variables.
 3. Deploy reviewed source, then verify health/auth/ownership and direct provider playback.
-4. Production Cloudflare currently challenges native HTTP clients. A narrow browser-integrity/security-level exception for host `aznime.com` and path prefix `/api/mobile/v1/` requires explicit approval after automatic review rejected the proposed change. WAF, DDoS and backend authorization must remain enabled. No alternative hostname or rule was used to circumvent that rejection.
+4. Public anime no longer depends on AzNime’s Cloudflare configuration. The proposed broad mobile-path browser-check exception was not applied; the user requested direct Kotlin data sources instead. Private account endpoints still require a reachable authorized backend. Any production firewall change requires separate explicit approval. Do not weaken WAF, DDoS or authentication to configure account access.
 5. Test Google sign-in, real FCM receipt/permission preferences, private Telegram linking, scheduler retries, player seeking/server changes and device lifecycle on a physical device before public release.
 
 Rollback: revert the additive application commits and disable the external scheduler. Keep new tables while investigating; do not delete existing account/history data or rotate unrelated production credentials. Disable app notifications through trusted global settings if needed. Any removal of the proposed Cloudflare rule should target only its exact ref `aznime_native_mobile_api` after it has actually been approved and created.

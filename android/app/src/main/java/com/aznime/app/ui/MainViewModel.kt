@@ -64,18 +64,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun home(force: Boolean = false) =
         viewModelScope.launch {
             if (force) repo.invalidate("home")
-            load(home) { repo.cached("home") { repo.api.home() } }
+            load(home) { repo.cached("home") { repo.anime.home() } }
         }
 
     fun schedule() =
-        viewModelScope.launch { load(schedule) { repo.cached("schedule") { repo.api.schedule() } } }
+        viewModelScope.launch {
+            load(schedule) { repo.cached("schedule") { repo.anime.schedule() } }
+        }
 
     fun detail(id: String) {
         detailJob?.cancel()
         detail.value = Loadable(loading = true)
         detailJob =
             viewModelScope.launch {
-                load(detail) { repo.cached("anime:$id") { repo.api.anime(id) } }
+                load(detail) { repo.cached("anime:$id") { repo.anime.anime(id) } }
             }
     }
 
@@ -86,7 +88,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (detail.value.loading) return@launch
             detail.value = detail.value.copy(loading = true, error = null)
             try {
-                val n = repo.api.anime(old.id, page)
+                val n = repo.anime.anime(old.id, page)
                 detail.value =
                     Loadable(
                         old.copy(
@@ -104,13 +106,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun watch(id: String) {
         watchJob?.cancel()
         watch.value = Loadable(loading = true)
-        watchJob = viewModelScope.launch { load(watch) { repo.api.episode(id) } }
+        watchJob = viewModelScope.launch { load(watch) { repo.anime.episode(id) } }
     }
 
     fun loadFilters() =
         viewModelScope.launch {
             try {
-                filters.value = repo.cached("filters") { repo.api.filters() }
+                filters.value = repo.cached("filters") { repo.anime.filters() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -146,9 +148,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         catalog.value = old.copy(loading = true, error = null)
         try {
             val r =
-                if (old.query.isNotBlank()) repo.api.search(old.query, page)
+                if (old.query.isNotBlank()) repo.anime.search(old.query, page)
                 else
-                    repo.api.catalog(
+                    repo.anime.catalog(
                         page,
                         old.filter.takeIf { it == "ongoing" || it == "completed" },
                         if (old.filter == "popular") "popular" else null,

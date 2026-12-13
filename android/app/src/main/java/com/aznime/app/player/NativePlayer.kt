@@ -51,14 +51,12 @@ fun NativePlayer(
     var ready by remember(e.id) { mutableStateOf(false) }
     var heights by remember { mutableStateOf<List<Int>>(emptyList()) }
     var resume by remember(e.id) { mutableStateOf<Pair<Long, Boolean>?>(null) }
+    val sourceFactory =
+        remember(e.id) { OkHttpDataSource.Factory(vm.repo.http).setUserAgent("AzNime-Android") }
     val player =
         remember(e.id) {
             ExoPlayer.Builder(activity.applicationContext)
-                .setMediaSourceFactory(
-                    DefaultMediaSourceFactory(
-                        OkHttpDataSource.Factory(vm.repo.http).setUserAgent("AzNime-Android")
-                    )
-                )
+                .setMediaSourceFactory(DefaultMediaSourceFactory(sourceFactory))
                 .setLoadControl(
                     DefaultLoadControl.Builder()
                         .setBufferDurationsMs(15000, 45000, 1500, 3000)
@@ -136,12 +134,13 @@ fun NativePlayer(
     LaunchedEffect(source?.url, player) {
         failed = null
         if (source?.native == true && source.url != null) {
+            sourceFactory.setDefaultRequestProperties(source.headers)
             val position = resume ?: (vm.store.position(e.id) * 1000 to true)
             resume = null
             loading = true
             val item = MediaItem.Builder().setUri(source.url)
             if (source.type == "hls") item.setMimeType(MimeTypes.APPLICATION_M3U8)
-            if (source.url.substringBefore('?').endsWith(".mpd"))
+            if (source.type == "dash" || source.url.substringBefore('?').endsWith(".mpd"))
                 item.setMimeType(MimeTypes.APPLICATION_MPD)
             player.setMediaItem(item.build(), position.first)
             player.prepare()

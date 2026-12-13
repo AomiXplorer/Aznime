@@ -12,7 +12,7 @@ before(async () => {
   for (const name of [
     '20261126143703_hybrid_persistence.sql',
     '20261126145536_history_only_cutover.sql',
-    '20261213120054_android_notifications.sql',
+    '20261213165757_android_notifications.sql',
   ]) {
     await db.exec(
       await readFile(new URL('../../supabase/migrations/' + name, import.meta.url), 'utf8'),

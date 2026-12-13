@@ -1,7 +1,6 @@
 package com.aznime.app
 
 import com.aznime.app.data.*
-import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -15,7 +14,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 
 class ApiContractTest {
     private lateinit var server: MockWebServer
-    private lateinit var api: AzNimeApi
+    private lateinit var api: AccountApi
 
     @Before
     fun setup() {
@@ -26,7 +25,7 @@ class ApiContractTest {
                 .baseUrl(server.url("/"))
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
-                .create(AzNimeApi::class.java)
+                .create(AccountApi::class.java)
     }
 
     @After
@@ -35,20 +34,19 @@ class ApiContractTest {
     }
 
     @Test
-    fun searchEscapesQueryAndPreservesPagination() = runBlocking {
+    fun challengeUsesPostAndReturnsNonceWithoutPuttingCredentialsInTheUrl() = runBlocking {
         server.enqueue(
             MockResponse()
                 .setBody(
-                    """{"items":[{"id":"clannad","title":"Clannad","kind":"anime"}],"nextPage":3}"""
+                    """{"challengeId":"challenge","nonce":"nonce","clientId":"web.apps.googleusercontent.com"}"""
                 )
         )
-        val page = api.search("Clannad & story", 2)
+        val challenge = api.challenge()
         val request = server.takeRequest()
-        assertEquals("/api/mobile/v1/search", request.requestUrl!!.encodedPath)
-        assertEquals("Clannad & story", request.requestUrl!!.queryParameter("q"))
-        assertEquals("2", request.requestUrl!!.queryParameter("page"))
-        assertEquals(3, page.nextPage)
-        assertEquals("clannad", page.items.single().id)
+        assertEquals("POST", request.method)
+        assertEquals("/api/mobile/v1/auth/challenge", request.path)
+        assertEquals("nonce", challenge.nonce)
+        assertEquals("web.apps.googleusercontent.com", challenge.clientId)
     }
 
     @Test
@@ -74,14 +72,16 @@ class ApiContractTest {
     }
 
     @Test
-    fun iframeSourcesAreNeverTreatedAsNativeMedia() {
-        val e =
-            Gson()
-                .fromJson(
-                    """{"servers":[{"name":"BerkasDrive 720p","type":"video","native":true,"url":"https://example.test/video.mp4"},{"name":"iframe","type":"iframe","native":false,"url":"https://example.test/embed"}]}""",
-                    WatchEpisode::class.java,
-                )
-        assertEquals(listOf(true, false), e.servers.map { it.native })
+    fun deviceRegistrationDoesNotAcceptAnOwnerField() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        api.register(Device("a24c37a2-84ce-4388-8237-d128977c8311", "test-device-token-only"))
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/mobile/v1/notifications/device", request.path)
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("installationId"))
+        assertFalse(body.contains("userId"))
+        assertFalse(body.contains("user_id"))
     }
 
     @Test
