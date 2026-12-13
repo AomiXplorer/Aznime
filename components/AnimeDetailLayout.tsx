@@ -28,6 +28,7 @@ export interface AnimeDetailView {
   deferTrailer?: boolean;
   banner: string | null;
   downloadBoxes: DownloadBox[];
+  downloadsSlot?: React.ReactNode;
   recommendations: AnimeCardItem[];
   filterKnownRecommendations?: boolean;
   jsonLd: Record<string, unknown>;
@@ -87,6 +88,7 @@ export function AnimeDetailLayout({
   deferTrailer = false,
   banner,
   downloadBoxes,
+  downloadsSlot,
   recommendations,
   filterKnownRecommendations = false,
   jsonLd,
@@ -233,7 +235,7 @@ export function AnimeDetailLayout({
           {episodesSlot}
         </section>
 
-        <DownloadBoxes boxes={downloadBoxes} heading="Unduh paket batch" />
+        {downloadsSlot ?? <DownloadBoxes boxes={downloadBoxes} heading="Unduh paket batch" />}
 
         {filterKnownRecommendations ? (
           <Suspense fallback={null}>

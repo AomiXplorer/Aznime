@@ -5,6 +5,7 @@ import { normalizeTitle } from './anime-title';
 import type { MalzAnime, MalzDetailPayload, MalzEpisode, MalzServer, MalzStreamPayload } from './malz';
 import { load as loadHtml } from 'cheerio';
 import { EnvHttpProxyAgent } from 'undici';
+import { batchTitleKeys, nimegamiBatchBoxes, type BatchIdentity } from './batch-downloads';
 
 export const NIMEGAMI_BASE_URL = 'https://nimegami.id';
 export const NIMEGAMI_SEARCH_PAGE_SIZE = 12;
@@ -200,6 +201,28 @@ async function rawDetail(input: string) {
 export async function getNimegamiDetail(input: string): Promise<MalzDetailPayload> {
   const { slug, parsed } = await rawDetail(input);
   return mapNimegamiDetail(slug, parsed);
+}
+
+export async function getNimegamiBatch(input: string) {
+  const { slug, parsed } = await rawDetail(input);
+  const anime = mapNimegamiDetail(slug, parsed).anime;
+  return {
+    identity: {
+      title: anime.judul,
+      altTitles: [parsed.englishTitle || '', ...(parsed.metadata['Judul alternatif'] || '').split(',')],
+      year: anime.tahun, type: anime.tipe,
+    },
+    boxes: nimegamiBatchBoxes(parsed),
+  };
+}
+
+export async function findNimegamiBatchCandidates(identity: BatchIdentity): Promise<string[]> {
+  const keys = batchTitleKeys(identity);
+  const candidates = (await sitemapSlugs()).map((slug) => ({ slug, key: normalizeTitle(titleFromSlug(slug)) }));
+  return candidates.filter(({ key }) => keys.some((target) => key === target ||
+    (key.length >= 6 && key.split(' ').every((word) => target.split(' ').includes(word)))))
+    .sort((a, b) => Number(keys.includes(b.key)) - Number(keys.includes(a.key)))
+    .slice(0, 4).map(({ slug }) => slug);
 }
 
 export function nimegamiServers(data: NimegamiDetail, number: string): MalzServer[] {

@@ -25,6 +25,8 @@ import { ErrorState } from '@/components/ErrorState';
 import { FavoriteButton } from '@/components/favorites/FavoriteButton';
 import { absoluteUrl } from '@/lib/site';
 import { organizationId } from '@/lib/seo';
+import { AnimeBatchDownloads } from '@/components/AnimeBatchDownloads';
+import { batchReleaseYear } from '@/lib/batch-downloads';
 
 export const revalidate = 300;
 
@@ -149,6 +151,11 @@ async function buildMalzDetail(id: string): Promise<AnimeDetailView> {
     banner: null,
     deferTrailer: true,
     downloadBoxes: [],
+    downloadsSlot: <AnimeBatchDownloads request={{
+      source: 'nimegami', id,
+      identity: { title: anime.judul, altTitles: malzSinonimList(anime), year: anime.tahun, type: anime.tipe },
+      boxes: [],
+    }} />,
     recommendations,
     filterKnownRecommendations: true,
     jsonLd: {
@@ -221,6 +228,15 @@ async function buildHidoriDetail(detail: AnimeDetail): Promise<AnimeDetailView> 
     banner: null,
     deferTrailer: true,
     downloadBoxes: detail.batchDownloads,
+    downloadsSlot: <AnimeBatchDownloads request={{
+      source: 'hidori', id: detail.slug || '',
+      identity: {
+        title: detail.title, altTitles: (detail.altTitle || '').split(','),
+        year: batchReleaseYear(detail.info),
+        type: detail.info.Tipe || detail.info.Type,
+      },
+      boxes: detail.batchDownloads,
+    }} />,
     recommendations: detail.recommendations,
     jsonLd: {
       '@context': 'https://schema.org',

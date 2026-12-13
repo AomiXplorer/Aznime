@@ -25,6 +25,14 @@ export interface NimegamiLink {
   mode: string | null;
   url: string | null;
   playUrl: string | null;
+  filename?: string | null;
+  streamOnly?: boolean | null;
+  sourceGroup?: string | null;
+  batchGroupId?: string | null;
+  batchGroup?: string | null;
+  batchPart?: string | number | null;
+  batchStart?: string | number | null;
+  batchEnd?: string | number | null;
 }
 export interface NimegamiDetail {
   title: string;

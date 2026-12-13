@@ -8,6 +8,8 @@ import { SectionHeading } from './SectionHeading';
 interface DownloadBoxesProps {
   boxes: DownloadBox[];
   heading?: string;
+  emptyMessage?: string;
+  showTitles?: boolean;
 }
 
 /**
@@ -48,7 +50,7 @@ function hostLabel(host: string): string {
   return cleaned;
 }
 
-export function DownloadBoxes({ boxes, heading = 'Tautan unduhan' }: DownloadBoxesProps) {
+export function DownloadBoxes({ boxes, heading = 'Tautan unduhan', emptyMessage = 'Belum ada tautan unduhan untuk episode ini.', showTitles = false }: DownloadBoxesProps) {
   const [opening, setOpening] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
@@ -90,13 +92,13 @@ export function DownloadBoxes({ boxes, heading = 'Tautan unduhan' }: DownloadBox
 
       {groups.length === 0 || linkCount === 0 ? (
         <p className="py-4 text-[12.5px] leading-relaxed text-zinc-500">
-          Belum ada tautan unduhan untuk episode ini.
+          {emptyMessage}
         </p>
       ) : (
         <div>
           {groups.map((box, boxIdx) => (
             <div key={`${box.title}-${boxIdx}`} className={boxIdx > 0 ? 'mt-4' : undefined}>
-              {groups.length > 1 && box.title ? (
+              {(showTitles || groups.length > 1) && box.title ? (
                 <h3 className="mt-3 text-[11px] font-semibold uppercase leading-none tracking-[0.1em] text-zinc-500">
                   {box.title}
                 </h3>
