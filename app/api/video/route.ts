@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { rateLimitGuard } from '@/lib/api-guard';
+import { berkasDriveDispatcher, NIMEGAMI_BASE_URL } from '@/lib/nimegami';
 
 /**
  * Proksi berkas video arsip Malz.
@@ -72,8 +73,13 @@ export async function GET(req: NextRequest) {
     return new Response('Permintaan tidak valid', { status: 400 });
   }
 
-  if (!VIDEO_HOSTS.has(target.hostname.toLowerCase())) {
+  const berkasDrive = target.hostname.toLowerCase() === 'stream-stor.berkasdrive.com';
+  if (!VIDEO_HOSTS.has(target.hostname.toLowerCase()) && !berkasDrive) {
     return new Response('Host tidak diizinkan', { status: 403 });
+  }
+  if (berkasDrive && (target.port || target.username || target.password ||
+      !/^\/v\/[A-Za-z0-9._-]+$/.test(target.pathname))) {
+    return new Response('Tautan video tidak valid', { status: 400 });
   }
 
   /* Playlist HLS tetap diproksi: segmennya relatif dan hls.js memuatnya lewat
@@ -83,21 +89,36 @@ export async function GET(req: NextRequest) {
     return redirectTo(target);
   }
 
-  const range = req.headers.get('range');
+  let range = req.headers.get('range');
+  if (berkasDrive) {
+    // Bounded responses keep seeking and buffering within serverless limits.
+    const chunkBytes = 4 * 1024 * 1024;
+    const match = (range || 'bytes=0-').match(/^bytes=(\d+)-(\d*)$/);
+    if (!match) return new Response('Rentang video tidak valid', { status: 416 });
+    const start = Number(match[1]);
+    const requestedEnd = match[2] ? Number(match[2]) : start + chunkBytes - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd) || requestedEnd < start) {
+      return new Response('Rentang video tidak valid', { status: 416 });
+    }
+    range = `bytes=${start}-${Math.min(requestedEnd, start + chunkBytes - 1)}`;
+  }
   const headers: Record<string, string> = {
     Accept: '*/*',
     'User-Agent': BROWSER_USER_AGENT,
-    Referer: 'https://aznime.com/',
+    Referer: berkasDrive ? `${NIMEGAMI_BASE_URL}/` : 'https://aznime.com/',
   };
   if (range) headers.Range = range;
 
   let upstream: Response;
   try {
-    upstream = await fetch(target.toString(), {
+    const options = {
       headers,
-      cache: 'no-store',
+      cache: 'no-store' as const,
+      redirect: berkasDrive ? 'error' as const : 'follow' as const,
       signal: AbortSignal.timeout(25_000),
-    });
+      ...(berkasDrive ? { dispatcher: berkasDriveDispatcher() } : {}),
+    };
+    upstream = await fetch(target.toString(), options);
   } catch {
     return new Response('Gagal menghubungi sumber video', { status: 502 });
   }
@@ -113,7 +134,7 @@ export async function GET(req: NextRequest) {
     await upstream.body?.cancel();
     /* 403 `cf-mitigated: challenge`, 401, dan 429 berarti host menolak IP server
        atau membatasi laju. Browser pengunjung masih bisa mengambil berkasnya. */
-    if (!isHls && [401, 403, 429].includes(upstream.status)) {
+    if (!berkasDrive && !isHls && [401, 403, 429].includes(upstream.status)) {
       return redirectTo(target);
     }
     return new Response('Sumber video menolak permintaan', { status: 502 });
@@ -125,7 +146,7 @@ export async function GET(req: NextRequest) {
     if (value) out.set(key, value);
   }
   if (!out.has('accept-ranges')) out.set('accept-ranges', 'bytes');
-  out.set('cache-control', 'public, max-age=3600');
+  out.set('cache-control', berkasDrive ? 'private, no-store' : 'public, max-age=3600');
 
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }

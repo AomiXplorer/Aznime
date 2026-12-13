@@ -167,5 +167,5 @@ test('BerkasDrive resolves matching episode qualities once and precedes iframe m
   assert.deepEqual(mirrors.map((server) => [server.name, server.type]), [
     ['BerkasDrive 720p', 'video'], ['BerkasDrive 360p', 'video'],
   ]);
-  assert.equal(mirrors[0].url, 'https://stream-stor.berkasdrive.com/v/v1.hd');
+  assert.equal(mirrors[0].url, '/api/video?u=' + encodeURIComponent('https://stream-stor.berkasdrive.com/v/v1.hd'));
 });

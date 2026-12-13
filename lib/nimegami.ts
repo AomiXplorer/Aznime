@@ -12,6 +12,10 @@ const pending = new Map<string, Promise<unknown>>();
 const memory = new Map<string, { until: number; value: unknown }>();
 let berkasDriveAgent: EnvHttpProxyAgent | undefined;
 
+export function berkasDriveDispatcher(): EnvHttpProxyAgent {
+  return berkasDriveAgent ??= new EnvHttpProxyAgent({ allowH2: true, requestTls: { allowH2: true } });
+}
+
 async function cached<T>(key: string, seconds: number, load: () => Promise<T>): Promise<T> {
   const name = `nimegami:v1:${key}`;
   const hit = memory.get(name);
@@ -53,13 +57,12 @@ async function page(path: string, berkasDrive = false): Promise<string> {
     }
     let response: Response;
     try {
-      if (berkasDrive) berkasDriveAgent ??= new EnvHttpProxyAgent({ allowH2: true });
       const options = {
         headers: { Accept: 'text/html,application/xml;q=0.9', 'User-Agent': 'Mozilla/5.0 (compatible; Aznime/1.0)' },
         redirect: 'manual' as const,
         cache: 'no-store' as const,
         signal: AbortSignal.timeout(8500),
-        ...(berkasDrive ? { dispatcher: berkasDriveAgent } : {}),
+        ...(berkasDrive ? { dispatcher: berkasDriveDispatcher() } : {}),
       };
       response = await fetch(url, options);
     } catch {

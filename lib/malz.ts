@@ -482,9 +482,7 @@ export function proxiedVideoMirrors(mirrors: MirrorServer[]): MirrorServer[] {
   return mirrors.map((mirror) => {
     if (mirror.type !== 'video' || !mirror.url) return mirror;
     try {
-      const host = new URL(mirror.url).hostname.toLowerCase();
-      if (host === 'malz-official.com' ||
-          (mirror.provider === 'nimegami' && host === 'stream-stor.berkasdrive.com')) return mirror;
+      if (new URL(mirror.url).hostname.toLowerCase() === 'malz-official.com') return mirror;
     } catch {
       return mirror;
     }
