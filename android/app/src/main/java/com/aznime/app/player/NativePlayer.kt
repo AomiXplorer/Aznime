@@ -215,9 +215,14 @@ fun NativePlayer(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, null)
-                    Text("Sumber ini memakai pemutar web.")
+                    Text(
+                        if (source == null) "Belum ada server yang tersedia untuk episode ini."
+                        else "Sumber ini memakai pemutar web."
+                    )
+                    if (source == null)
+                        TextButton(onClick = { vm.watch(e.id) }) { Text("Muat ulang episode") }
                     Button(onClick = { openWeb(activity, source?.url ?: e.webUrl) }) {
-                        Text("Buka pemutar web")
+                        Text(if (source == null) "Buka halaman episode" else "Buka pemutar web")
                     }
                 }
             if (fullscreen)
@@ -233,12 +238,12 @@ fun NativePlayer(
                 Text(e.title, style = MaterialTheme.typography.titleMedium)
                 Text(source?.name ?: "Server tidak tersedia", color = Muted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { menu = !menu }) {
+                    TextButton(onClick = { menu = !menu }, enabled = e.servers.isNotEmpty()) {
                         Icon(Icons.Default.Settings, null, Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Kualitas & server")
                     }
-                    IconButton(onClick = { onFullscreen(true) }) {
+                    IconButton(onClick = { onFullscreen(true) }, enabled = source?.native == true) {
                         Icon(Icons.Default.Fullscreen, "Layar penuh")
                     }
                 }

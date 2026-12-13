@@ -45,6 +45,7 @@ create table public.aznime_push_events (
 create table public.aznime_push_deliveries (
   event_id text not null references public.aznime_push_events(id) on delete cascade,
   installation_id uuid not null references public.aznime_push_devices(installation_id) on delete cascade,
+  user_id uuid not null references public.aznime_push_preferences(user_id) on delete cascade,
   state text not null default 'pending' check(state in ('pending','sending','sent','failed')),
   attempts integer not null default 0,
   available_at timestamptz not null default now(),
@@ -61,8 +62,8 @@ begin
  values(p_id,p_category,p_anime,p_title,p_body,p_path) on conflict do nothing;
  get diagnostics inserted = row_count;
  if inserted = 0 then return 0; end if;
- insert into public.aznime_push_deliveries(event_id,installation_id)
- select p_id,d.installation_id from public.aznime_push_devices d
+ insert into public.aznime_push_deliveries(event_id,installation_id,user_id)
+ select p_id,d.installation_id,d.user_id from public.aznime_push_devices d
  join public.aznime_push_preferences p on p.user_id = d.user_id
  join public.aznime_push_settings s on s.singleton = true
  where d.active and p.enabled and s.enabled and
@@ -74,7 +75,7 @@ begin
 end; $$;
 
 create function public.aznime_claim_push(p_limit integer default 30)
-returns table(event_id text, installation_id uuid, token text, title text, body text, path text, category text)
+returns table(event_id text, installation_id uuid, token text, title text, body text, path text, category text, user_id uuid, anime_id text)
 language sql security invoker set search_path = '' as $$
  with picked as (
   select d.event_id,d.installation_id from public.aznime_push_deliveries d
@@ -83,7 +84,7 @@ language sql security invoker set search_path = '' as $$
   join public.aznime_push_events e on e.id=d.event_id
   join public.aznime_push_settings s on s.singleton=true
   where d.state in ('pending','sending') and d.available_at <= now() and d.attempts < 5
-  and v.active and p.enabled and s.enabled and e.created_at > now()-interval '1 day'
+  and v.user_id=d.user_id and v.active and p.enabled and s.enabled and e.created_at > now()-interval '1 day'
   and ((e.category='episodes' and s.episodes and (p.episodes or (p.following and e.anime_id=any(p.followed_anime_ids))))
     or (e.category='announcements' and s.announcements and p.announcements)
     or (e.category='updates' and s.updates and p.updates))
@@ -93,7 +94,7 @@ language sql security invoker set search_path = '' as $$
    available_at=now()+interval '2 minutes',updated_at=now()
   from picked p where d.event_id=p.event_id and d.installation_id=p.installation_id
   returning d.event_id,d.installation_id
- ) select c.event_id,c.installation_id,v.token,e.title,e.body,e.path,e.category
+ ) select c.event_id,c.installation_id,v.token,e.title,e.body,e.path,e.category,v.user_id,e.anime_id
  from claimed c join public.aznime_push_devices v on v.installation_id=c.installation_id
  join public.aznime_push_events e on e.id=c.event_id;
 $$;
