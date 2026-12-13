@@ -54,4 +54,6 @@ Configure Android/Web OAuth in the owner's Google project and deploy the additiv
 
 Google setup reference: https://firebase.google.com/docs/auth/android/google-signin (enable Google, register SHA and download refreshed OAuth configuration).
 
-Final preview artifact: package com.aznime.app, version 1.0.1 / code 1000001, min SDK 26 / target SDK 35; 7,455,600 bytes. APK SHA-256 `11c4abd9568896d5932578cb5f69d18b4f85b021911346fd8bb742ec02533f84`. apksigner verification passed with the development certificate above.
+Final preview artifact: package com.aznime.app, version 1.0.1 / code 1000001, min SDK 26 / target SDK 35; 6,468,098 bytes. APK SHA-256 `cb1cef5a67b02148582fcf55da9b58ffbfda1b939ddb60f29e5690436db7ccd8`. apksigner verification passed with the development certificate above.
+
+Minified-build refinement: configure the release type before copying it into preview, so the default and project ProGuard rules are inherited. The earlier preview renamed Gson model fields; that artifact was superseded. Rebuilt preview successfully (2m53s), verified signature and R8 mapping retaining original data model names/fields. Final preview size/hash above refer to the corrected artifact.

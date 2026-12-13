@@ -11,6 +11,10 @@ import java.io.File
 import java.io.FileOutputStream
 import org.junit.Rule
 import org.junit.Test
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.runBlocking
 
 /** Component QA only: real provider responses, no fake user/token and no auth bypass in the APK. */
 class ScreenInspectionTest {
@@ -29,6 +33,12 @@ class ScreenInspectionTest {
         }
         compose.waitUntil(120_000) { vm.home.value.data != null || vm.home.value.error != null }
         check(vm.home.value.data != null) { vm.home.value.error.orEmpty() }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val feed = vm.home.value.data!!
+        val hero = feed.featured.ifEmpty { feed.latest }.first()
+        val image = runBlocking { context.imageLoader.execute(ImageRequest.Builder(context)
+            .data(hero.poster).size(960, 640).crossfade(false).build()) }
+        check(image is SuccessResult) { "Real provider banner image did not load" }
         compose.waitForIdle()
         compose.onAllNodes(hasText("Lihat anime") or hasText("Tonton sekarang")).onFirst().assertExists()
         capture("qa-home-banner.png")

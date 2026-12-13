@@ -54,14 +54,6 @@ android {
             }
         }
     buildTypes {
-        create("preview") {
-            initWith(getByName("release"))
-            matchingFallbacks += "release"
-            signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = true
-            isShrinkResources = true
-            isDebuggable = false
-        }
         release {
             signingConfig = signingConfigs.findByName("production")
             isMinifyEnabled = true
@@ -69,6 +61,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+        create("preview") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
         }
         create("qa") {
             initWith(getByName("debug"))
