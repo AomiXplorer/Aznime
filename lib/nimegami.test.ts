@@ -105,3 +105,67 @@ test('standalone movie embeds use one feature while missing series episode data 
   assert.equal(mapNimegamiDetail('feature', data).episodes[0].id, 'feature#1');
   assert.equal(nimegamiServers(data, '1').length, 1);
 });
+
+test('BerkasDrive accepts only its published signed media host', async () => {
+  const { berkasDriveStreamUrl } = await import('./nimegami');
+  const html = '<div data-media-id="abc" data-src="https://stream-stor.berkasdrive.com/v/v1.public-sample"></div>';
+  assert.equal(berkasDriveStreamUrl(html), 'https://stream-stor.berkasdrive.com/v/v1.public-sample');
+  for (const url of [
+    'https://stream-stor.berkasdrive.com.evil.example/v/token',
+    'https://user:pass@stream-stor.berkasdrive.com/v/token',
+    'http://stream-stor.berkasdrive.com/v/token',
+    'https://stream-stor.berkasdrive.com:8443/v/token',
+    'https://127.0.0.1/v/token',
+  ]) {
+    assert.throws(() => berkasDriveStreamUrl(html.replace('https://stream-stor.berkasdrive.com/v/v1.public-sample', url)));
+  }
+});
+
+test('BerkasDrive resolves matching episode qualities once and precedes iframe mirrors', async (t) => {
+  const previousToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  process.env.UPSTASH_REDIS_REST_TOKEN = '';
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = previousToken;
+  });
+  const { getNimegamiStream } = await import('./nimegami');
+  const { proxiedVideoMirrors } = await import('./malz');
+  const slug = 'berkasdrive-regression-sub-indo';
+  const base = 'https://nimegami.id';
+  const stream = (id: string, quality: string, episode = 1) => ({
+    id, provider: 'BerkasDrive', quality, kind: 'episode', episode, episodeType: 'episode', mode: 'embed',
+    playUrl: `${base}/${slug}/streaming/${episode}/${quality}/${id}/`,
+  });
+  const hd = stream('aaaaaaaaaaaaaaaaaaaa', '720p');
+  const sd = stream('bbbbbbbbbbbbbbbbbbbb', '360p');
+  const links = [
+    hd, hd, sd, stream('cccccccccccccccccccc', '480p', 2),
+    { ...hd, kind: 'batch', id: 'dddddddddddddddddddd' },
+    { ...hd, mode: 'external', playUrl: 'https://example.org/untrusted' },
+    { ...hd, playUrl: `${base}/different-title/streaming/1/720p/aaaaaaaaaaaaaaaaaaaa/` },
+  ];
+  const flight = [1, '0:' + JSON.stringify({ links }) + '\n'];
+  const html = '<main class="post-page"><h1>BerkasDrive regression</h1></main><script>self.__next_f.push(' +
+    JSON.stringify(flight) + ')</script>';
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = String(input);
+    requests.push(url);
+    if (url === `${base}/${slug}/`) return new Response(html);
+    if ([hd.playUrl, sd.playUrl].includes(url)) {
+      return new Response('<div data-media-id="abc" data-src="https://stream-stor.berkasdrive.com/v/v1.' +
+        (url === hd.playUrl ? 'hd' : 'sd') + '"></div>');
+    }
+    throw new Error('Unexpected network request');
+  });
+  const [first, concurrent] = await Promise.all([
+    getNimegamiStream(slug + '#1'), getNimegamiStream(slug + '#1'),
+  ]);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(first, concurrent);
+  const mirrors = proxiedVideoMirrors(malzServersToMirrors(first.servers));
+  assert.deepEqual(mirrors.map((server) => [server.name, server.type]), [
+    ['BerkasDrive 720p', 'video'], ['BerkasDrive 360p', 'video'],
+  ]);
+  assert.equal(mirrors[0].url, 'https://stream-stor.berkasdrive.com/v/v1.hd');
+});

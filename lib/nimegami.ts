@@ -3,11 +3,14 @@ import { UpstreamError, looksLikeChallengePage } from './scraper/utils';
 import { kvGet, kvSet } from './auth/redis';
 import { normalizeTitle } from './anime-title';
 import type { MalzAnime, MalzDetailPayload, MalzEpisode, MalzServer, MalzStreamPayload } from './malz';
+import { load as loadHtml } from 'cheerio';
+import { EnvHttpProxyAgent } from 'undici';
 
 export const NIMEGAMI_BASE_URL = 'https://nimegami.id';
 export const NIMEGAMI_SEARCH_PAGE_SIZE = 12;
 const pending = new Map<string, Promise<unknown>>();
 const memory = new Map<string, { until: number; value: unknown }>();
+let berkasDriveAgent: EnvHttpProxyAgent | undefined;
 
 async function cached<T>(key: string, seconds: number, load: () => Promise<T>): Promise<T> {
   const name = `nimegami:v1:${key}`;
@@ -36,19 +39,29 @@ async function cached<T>(key: string, seconds: number, load: () => Promise<T>): 
   return task;
 }
 
-async function page(path: string): Promise<string> {
+function isBerkasDriveRoute(url: URL): boolean {
+  return url.origin === NIMEGAMI_BASE_URL && !url.search && !url.hash &&
+    /^\/[a-z0-9][a-z0-9-]*\/streaming\/(?:\d+(?:\.\d+)?|movie)\/(?:\d{3,4}p|original)\/[a-f0-9]{12,64}\/$/i.test(url.pathname);
+}
+
+async function page(path: string, berkasDrive = false): Promise<string> {
   let url = new URL(path, NIMEGAMI_BASE_URL);
   for (let redirects = 0; redirects < 4; redirects += 1) {
     const policy = accessPolicy(url);
-    if (!policy.allowed) throw new UpstreamError('Rute sumber Nimegami tidak didukung', { status: 400 });
+    if (!policy.allowed && !(berkasDrive && isBerkasDriveRoute(url))) {
+      throw new UpstreamError('Rute sumber Nimegami tidak didukung', { status: 400 });
+    }
     let response: Response;
     try {
-      response = await fetch(url, {
+      if (berkasDrive) berkasDriveAgent ??= new EnvHttpProxyAgent({ allowH2: true });
+      const options = {
         headers: { Accept: 'text/html,application/xml;q=0.9', 'User-Agent': 'Mozilla/5.0 (compatible; Aznime/1.0)' },
-        redirect: 'manual',
-        cache: 'no-store',
+        redirect: 'manual' as const,
+        cache: 'no-store' as const,
         signal: AbortSignal.timeout(8500),
-      });
+        ...(berkasDrive ? { dispatcher: berkasDriveAgent } : {}),
+      };
+      response = await fetch(url, options);
     } catch {
       throw new UpstreamError('Nimegami sedang tidak dapat dihubungi', { status: 502 });
     }
@@ -206,6 +219,42 @@ export function nimegamiServers(data: NimegamiDetail, number: string): MalzServe
   });
 }
 
+export function berkasDriveStreamUrl(html: string): string {
+  const raw = loadHtml(html)('[data-src][data-media-id]').attr('data-src');
+  let url: URL;
+  try { url = new URL(raw || ''); } catch {
+    throw new UpstreamError('Tautan video BerkasDrive belum tersedia', { status: 502 });
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'stream-stor.berkasdrive.com' ||
+      url.port || url.username || url.password || !/^\/v\/[A-Za-z0-9._-]+$/.test(url.pathname)) {
+    throw new UpstreamError('Tautan video BerkasDrive tidak valid', { status: 502 });
+  }
+  return url.href;
+}
+
+async function berkasDriveServers(data: NimegamiDetail, slug: string, number: string): Promise<MalzServer[]> {
+  const links = new Map<string, { url: string; quality: string; id: string }>();
+  for (const source of data.downloads) {
+    if (!/^BerkasDrive(?:\s|\(|$)/i.test(source.provider || '') || source.kind !== 'episode' ||
+        source.episodeType !== 'episode' || Number(source.episode) !== Number(number) || !source.playUrl) continue;
+    let url: URL;
+    try { url = new URL(source.playUrl, NIMEGAMI_BASE_URL); } catch { continue; }
+    const path = url.pathname.split('/');
+    if (!isBerkasDriveRoute(url) || path[1] !== slug || Number(path[3]) !== Number(number)) continue;
+    links.set(url.href, { url: url.href, quality: source.quality || 'Original', id: source.id || String(links.size) });
+  }
+  const resolved = await Promise.allSettled([...links.values()].slice(0, 6).map(async (source): Promise<MalzServer> => {
+    const link = await cached(`berkasdrive:${slug}:${number}:${source.id}`, 45, async () =>
+      berkasDriveStreamUrl(await page(source.url, true)));
+    return {
+      id: `nimegami-berkasdrive-${source.id}`, nama: 'BerkasDrive', tipe: 'direct',
+      kualitas: source.quality, ukuran_mb: null, link, host: 'stream-stor.berkasdrive.com',
+      perlu_browser: false, format: 'mp4',
+    };
+  }));
+  return resolved.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+}
+
 export async function getNimegamiStream(episodeId: string): Promise<MalzStreamPayload> {
   const separator = episodeId.lastIndexOf('#');
   const input = episodeId.slice(0, separator);
@@ -215,7 +264,7 @@ export async function getNimegamiStream(episodeId: string): Promise<MalzStreamPa
   const detail = mapNimegamiDetail(slug, parsed);
   const index = detail.episodes.findIndex((item) => Number(item.episode) === Number(number));
   if (index < 0) throw new UpstreamError('Episode tidak ditemukan di Nimegami', { status: 404 });
-  const servers = nimegamiServers(parsed, number);
+  const servers = [...await berkasDriveServers(parsed, slug, number), ...nimegamiServers(parsed, number)];
   return { episode: detail.episodes[index], berikutnya: detail.episodes[index - 1] || null, servers, videoTersedia: servers.length > 0 };
 }
 

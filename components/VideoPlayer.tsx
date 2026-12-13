@@ -50,7 +50,7 @@ interface VideoPlayerProps {
 
 /** Mirror yang telah dipilih untuk pemutar minim iklan. */
 const ALLOWED_SERVERS = ['vastads', 'abyss'] as const;
-/** Abyss menjadi pilihan pertama; varian 720p didahulukan dari 360p. */
+/** Pilihan utama untuk sumber Hidori; Nimegami memakai BerkasDrive. */
 const DEFAULT_SERVER = 'abyss';
 /** Jika server terpilih belum selesai dimuat sampai batas ini, pindah ke cadangan. */
 const STALL_MS = 12000;
@@ -78,8 +78,10 @@ function abyssQualityRank(server: MirrorServer): number {
   return 2;
 }
 
+const isBerkasDrive = (s: MirrorServer) =>
+  s.provider === 'nimegami' && /^berkasdrive(?:\s|$)/i.test(s.name) && isDirect(s);
 const isDefaultServer = (s: MirrorServer) =>
-  DEFAULT_SERVER === 'abyss' ? isAbyss(s) : normalizeServerName(s.name).startsWith(DEFAULT_SERVER);
+  isBerkasDrive(s) || (DEFAULT_SERVER === 'abyss' ? isAbyss(s) : normalizeServerName(s.name).startsWith(DEFAULT_SERVER));
 const isAllowedServer = (s: MirrorServer) =>
   s.provider === 'nimegami' || isAbyss(s) || ALLOWED_SERVERS.some((name) => normalizeServerName(s.name).startsWith(name));
 
@@ -250,9 +252,10 @@ export function VideoPlayer({
     const allowed = base.filter(isAllowedServer);
     const list = allowed.length > 0 ? allowed : base;
 
-    // Abyss 720p menjadi default dan Abyss 360p menjadi pilihan cadangan.
+    // BerkasDrive lebih dulu untuk Nimegami, dengan urutan kualitas dari server.
     return [...list].sort(
       (a, b) =>
+        Number(isBerkasDrive(b)) - Number(isBerkasDrive(a)) ||
         Number(isDefaultServer(b)) - Number(isDefaultServer(a)) ||
         abyssQualityRank(a) - abyssQualityRank(b)
     );
