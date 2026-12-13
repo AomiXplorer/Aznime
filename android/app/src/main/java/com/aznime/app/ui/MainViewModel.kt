@@ -53,7 +53,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun <T> load(state: MutableStateFlow<Loadable<T>>, call: suspend () -> T) {
         state.value = state.value.copy(loading = true, error = null)
         try {
-            state.value = Loadable(call())
+            state.value = Loadable(withContext(Dispatchers.Default) { call() })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -77,7 +77,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         detail.value = Loadable(loading = true)
         detailJob =
             viewModelScope.launch {
-                load(detail) { repo.cached("anime:$id") { repo.anime.anime(id) } }
+                load(detail) { repo.cached("anime:$id") { repo.anime.anime(id) }.also {
+                    require(store.settings.value.adult || !ContentPolicy.adult(it.id, it.title, it.genres.joinToString())) { "Konten dewasa disembunyikan di Pengaturan." }
+                } }
             }
     }
 
@@ -88,7 +90,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (detail.value.loading) return@launch
             detail.value = detail.value.copy(loading = true, error = null)
             try {
-                val n = repo.anime.anime(old.id, page)
+                val n = withContext(Dispatchers.Default) { repo.anime.anime(old.id, page) }
                 detail.value =
                     Loadable(
                         old.copy(
@@ -106,7 +108,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun watch(id: String) {
         watchJob?.cancel()
         watch.value = Loadable(loading = true)
-        watchJob = viewModelScope.launch { load(watch) { repo.anime.episode(id) } }
+        watchJob = viewModelScope.launch { load(watch) {
+            require(store.settings.value.adult || !ContentPolicy.adult(id)) { "Konten dewasa disembunyikan di Pengaturan." }
+            repo.anime.episode(id).also { require(store.settings.value.adult || !ContentPolicy.adult(it.seriesId.orEmpty(), it.seriesTitle)) { "Konten dewasa disembunyikan di Pengaturan." } }
+        } }
     }
 
     fun loadFilters() =
@@ -147,7 +152,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val old = catalog.value
         catalog.value = old.copy(loading = true, error = null)
         try {
-            val r =
+            val r = withContext(Dispatchers.Default) {
                 if (old.query.isNotBlank()) repo.anime.search(old.query, page)
                 else
                     repo.anime.catalog(
@@ -157,6 +162,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         old.genre.takeIf { it.isNotBlank() },
                         old.type.takeIf { it.isNotBlank() },
                     )
+            }
             catalog.value =
                 old.copy(
                     items =
@@ -217,7 +223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onboardingDone() = viewModelScope.launch { store.onboardingDone() }
 
-    fun guest() = viewModelScope.launch { store.guest() }
+    fun preference(name: String, value: Boolean) = viewModelScope.launch { store.preference(name, value) }
 
     fun login(activity: Activity) =
         viewModelScope.launch {

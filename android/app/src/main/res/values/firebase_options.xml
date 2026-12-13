@@ -1,0 +1,6 @@
+<resources>
+    <string name="google_app_id" translatable="false">1:1074681829570:android:be11637a5b050d0d08435b</string>
+    <string name="gcm_defaultSenderId" translatable="false">1074681829570</string>
+    <string name="project_id" translatable="false">jawcy-75c8b</string>
+    <string name="google_api_key" translatable="false">AIzaSyCLA7_8C8F15w1hUhfaNscmGxYOUFzkloo</string>
+</resources>

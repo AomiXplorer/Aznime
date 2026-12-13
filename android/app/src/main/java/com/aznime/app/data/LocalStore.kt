@@ -24,6 +24,9 @@ data class LocalSettings(
     val token: String? = null,
     val user: User? = null,
     val preferences: PushPreferences = PushPreferences(),
+    val adult: Boolean = false,
+    val saveHistory: Boolean = true,
+    val reduceMotion: Boolean = false,
 )
 
 class LocalStore(context: Context, scope: CoroutineScope) {
@@ -64,6 +67,9 @@ class LocalStore(context: Context, scope: CoroutineScope) {
                             token,
                             if (token != null) user else null,
                             prefs,
+                            p[booleanPreferencesKey("adult")] == true,
+                            p[booleanPreferencesKey("saveHistory")] != false,
+                            p[booleanPreferencesKey("reduceMotion")] == true,
                         )
                 }
         }
@@ -77,8 +83,9 @@ class LocalStore(context: Context, scope: CoroutineScope) {
         data.edit { it[booleanPreferencesKey("onboarded")] = true }
     }
 
-    suspend fun guest() {
-        data.edit { it[booleanPreferencesKey("guest")] = true }
+    suspend fun preference(name: String, value: Boolean) {
+        require(name in setOf("adult", "saveHistory", "reduceMotion"))
+        data.edit { it[booleanPreferencesKey(name)] = value }
     }
 
     suspend fun session(r: LoginResult) {
@@ -98,7 +105,7 @@ class LocalStore(context: Context, scope: CoroutineScope) {
             it.remove(longPreferencesKey("expiresAt"))
             it.remove(stringPreferencesKey("user"))
             it[stringPreferencesKey("push")] = gson.toJson(PushPreferences())
-            it[booleanPreferencesKey("guest")] = true
+            it[booleanPreferencesKey("guest")] = false
         }
     }
 

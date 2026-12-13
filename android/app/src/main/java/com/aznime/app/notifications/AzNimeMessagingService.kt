@@ -49,6 +49,7 @@ object PushRegistration {
             .putString("config", Gson().toJson(f))
             .apply()
         initialize(app, f)
+        if (FirebaseApp.getInstance().options.projectId != f.projectId) return false
         val messaging = FirebaseMessaging.getInstance()
         messaging.isAutoInitEnabled = true
         val token = messaging.token.await()

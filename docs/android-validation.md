@@ -2,7 +2,11 @@
 
 This is a development build on `feat/native-android`, reviewed in PR #22. Website production has not been merged or redeployed by this branch. Public anime data is fetched and extracted directly in Kotlin; account operations retain trusted-server authorization.
 
-## Actual checks
+## Earlier 1.0.0 validation (historical)
+
+Current 1.0.1 redesign, Firebase configuration and the newly authorized exact-path account firewall rule are tracked in [android-redesign.md](android-redesign.md). The following table records the earlier build and must not be read as current Google-login validation.
+
+### Actual checks
 
 | Check | Result |
 |---|---|

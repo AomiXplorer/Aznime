@@ -101,6 +101,7 @@ class Repository(cacheDir: File, val store: LocalStore) {
     }
 
     suspend fun record(e: WatchEpisode, seconds: Long) {
+        if (!store.settings.value.saveHistory) return
         val id = e.seriesId ?: return
         val item =
             History(

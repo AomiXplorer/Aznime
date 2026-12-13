@@ -45,7 +45,7 @@ export async function requireMobileUser(request: Request) {
   return user;
 }
 export async function googleChallenge() {
-  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientId = (process.env.MOBILE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID)?.trim();
   if (!clientId) throw new MobileError(503, 'Login Google belum dikonfigurasi.');
   const challengeId = randomToken(24),
     nonce = randomToken(32);
@@ -60,7 +60,7 @@ export async function googleLogin(input: Record<string, unknown>) {
     input.idToken.length > 12000
   )
     throw new MobileError(422, 'Data login tidak valid.');
-  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientId = (process.env.MOBILE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID)?.trim();
   if (!clientId) throw new MobileError(503, 'Login Google belum dikonfigurasi.');
   const nonce = await kvGetDel('mobile:oauth:' + sessionTokenHash(input.challengeId));
   if (!nonce) throw new MobileError(401, 'Permintaan login kedaluwarsa. Ulangi login.');

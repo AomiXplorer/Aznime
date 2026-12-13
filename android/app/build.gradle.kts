@@ -26,8 +26,11 @@ android {
         applicationId = "com.aznime.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        val releaseVersion = providers.environmentVariable("AZNIME_VERSION_NAME").orElse("1.0.1").get()
+        require(Regex("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}").matches(releaseVersion))
+        val parts = releaseVersion.split('.').map { it.toInt() }
+        versionCode = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+        versionName = releaseVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"https://aznime.com/\"")
     }
@@ -51,6 +54,14 @@ android {
             }
         }
     buildTypes {
+        create("preview") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+        }
         release {
             signingConfig = signingConfigs.findByName("production")
             isMinifyEnabled = true

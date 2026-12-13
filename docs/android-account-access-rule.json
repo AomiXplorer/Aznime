@@ -1,0 +1,16 @@
+{
+  "description": "Native account JSON API only; public anime endpoints unchanged",
+  "action": "skip",
+  "expression": "(http.host eq \"aznime.com\" and http.request.uri.path in {\"/api/mobile/v1/config\" \"/api/mobile/v1/auth/challenge\" \"/api/mobile/v1/auth/google\" \"/api/mobile/v1/auth/logout\" \"/api/mobile/v1/me\" \"/api/mobile/v1/history\" \"/api/mobile/v1/history/sync\" \"/api/mobile/v1/favorites\" \"/api/mobile/v1/notifications/preferences\" \"/api/mobile/v1/notifications/device\" \"/api/mobile/v1/notifications/telegram-link\"})",
+  "action_parameters": {
+    "products": [
+      "bic",
+      "securityLevel"
+    ]
+  },
+  "logging": {
+    "enabled": true
+  },
+  "enabled": true,
+  "ref": "aznime_native_account_api"
+}

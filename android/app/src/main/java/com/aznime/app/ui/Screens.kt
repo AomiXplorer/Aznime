@@ -1,5 +1,6 @@
 package com.aznime.app.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,47 +24,28 @@ import com.aznime.app.notifications.PushRegistration
 
 @Composable
 fun HomeScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit, onCatalog: (String) -> Unit) {
-    val state by vm.home.collectAsState()
+    val state by vm.home.collectAsStateWithLifecycle()
+    val prefs by vm.settings.collectAsStateWithLifecycle()
+    val heroes = remember(state.data, prefs.adult) {
+        val feed = state.data
+        (feed?.featured?.ifEmpty { feed.latest } ?: emptyList())
+            .filter { ContentPolicy.visible(it, prefs.adult) }.take(6)
+    }
+    val listState = rememberLazyListState()
+    val heroVisible by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == "hero" } } }
     LaunchedEffect(Unit) { vm.home() }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        item { PageTitle("Cerita berikutnya.", "Temukan anime untuk menemani harimu.") }
+
         if (state.loading && state.data == null) item { LoadingPane() }
         state.error?.let { item { ErrorPane(it, { vm.home(true) }) } }
         state.data?.let { feed ->
-            val hero = feed.featured.firstOrNull() ?: feed.latest.firstOrNull()
-            if (hero != null)
-                item {
-                    Row(
-                        Modifier.padding(horizontal = 20.dp)
-                            .fillMaxWidth()
-                            .background(Surface, RoundedCornerShape(12.dp))
-                            .clickable { onCard(hero) }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
-                        Poster(hero.poster, hero.title, Modifier.width(108.dp).aspectRatio(.7f))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Pilihan tontonan",
-                                color = Muted,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                hero.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text("Lihat anime →", color = Accent)
-                        }
-                    }
-                }
+            if (heroes.isNotEmpty()) item(key = "hero", contentType = "banner") {
+                HomeBanner(heroes, heroVisible && !listState.isScrollInProgress, prefs.reduceMotion, onCard)
+            }
             listOf(
                     Triple("Episode terbaru", feed.latest, ""),
                     Triple("Sedang tayang", feed.ongoing, "ongoing"),
@@ -82,11 +64,12 @@ fun HomeScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit, onCatalog: (Strin
                                     Text(title, style = MaterialTheme.typography.titleLarge)
                                     TextButton(onClick = { onCatalog(filter) }) { Text("Semua") }
                                 }
+                                val visible = remember(items, prefs.adult) { items.filter { ContentPolicy.visible(it, prefs.adult) } }
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    items(items, key = { it.id ?: it.title }) { card ->
+                                    items(visible, key = { it.id ?: it.title }, contentType = { "poster" }) { card ->
                                         AnimeTile(card, { onCard(card) }, Modifier.width(122.dp))
                                     }
                                 }
@@ -99,8 +82,10 @@ fun HomeScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit, onCatalog: (Strin
 
 @Composable
 fun CatalogScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit) {
-    val s by vm.catalog.collectAsState()
-    val filters by vm.filters.collectAsState()
+    val s by vm.catalog.collectAsStateWithLifecycle()
+    val prefs by vm.settings.collectAsStateWithLifecycle()
+    val visibleItems = remember(s.items, prefs.adult) { s.items.filter { ContentPolicy.visible(it, prefs.adult) } }
+    val filters by vm.filters.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
     LaunchedEffect(Unit) {
         vm.loadFilters()
@@ -162,7 +147,7 @@ fun CatalogScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            items(s.items, key = { it.id ?: it.title }) { c -> AnimeTile(c, { onCard(c) }) }
+            items(visibleItems, key = { it.id ?: it.title }, contentType = { "poster" }) { c -> AnimeTile(c, { onCard(c) }) }
             if (s.loading) item(span = { GridItemSpan(maxLineSpan) }) { LoadingPane() }
             s.error?.let {
                 item(span = { GridItemSpan(maxLineSpan) }) { ErrorPane(it, { vm.moreCatalog() }) }
@@ -222,10 +207,10 @@ fun DetailScreen(
     onCard: (AnimeCard) -> Unit,
     onLogin: () -> Unit,
 ) {
-    val s by vm.detail.collectAsState()
-    val f by vm.favorites.collectAsState()
-    val settings by vm.settings.collectAsState()
-    LaunchedEffect(id) {
+    val s by vm.detail.collectAsStateWithLifecycle()
+    val f by vm.favorites.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    LaunchedEffect(id, settings.adult) {
         vm.detail(id)
         if (settings.token != null) vm.favorites()
     }
@@ -344,7 +329,7 @@ fun DetailScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(d.recommendations, key = { it.id ?: it.title }) { c ->
+                        items(d.recommendations.filter { ContentPolicy.visible(it, settings.adult) }, key = { it.id ?: it.title }) { c ->
                             AnimeTile(c, { onCard(c) }, Modifier.width(122.dp))
                         }
                     }
@@ -355,7 +340,8 @@ fun DetailScreen(
 
 @Composable
 fun ScheduleScreen(vm: MainViewModel, onAnime: (String) -> Unit) {
-    val s by vm.schedule.collectAsState()
+    val s by vm.schedule.collectAsStateWithLifecycle()
+    val prefs by vm.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.schedule() }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Jadwal tayang", "Jam rilis mengikuti informasi dari sumber.") }
@@ -370,7 +356,7 @@ fun ScheduleScreen(vm: MainViewModel, onAnime: (String) -> Unit) {
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                     )
                 }
-                items(day.items, key = { day.day + (it.id ?: it.title) }) { e ->
+                items(day.items.filter { prefs.adult || !ContentPolicy.adult(it.id, it.title) }, key = { day.day + (it.id ?: it.title) }) { e ->
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable(enabled = e.id != null) { e.id?.let(onAnime) }
@@ -396,7 +382,8 @@ fun ScheduleScreen(vm: MainViewModel, onAnime: (String) -> Unit) {
 
 @Composable
 fun HistoryScreen(vm: MainViewModel, onWatch: (String) -> Unit) {
-    val s by vm.history.collectAsState()
+    val prefs by vm.settings.collectAsStateWithLifecycle()
+    val s by vm.history.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.history() }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Lanjut menonton", "Riwayat tontonanmu, di satu tempat.") }
@@ -404,7 +391,7 @@ fun HistoryScreen(vm: MainViewModel, onWatch: (String) -> Unit) {
         s.error?.let { item { ErrorPane(it, { vm.history() }) } }
         if (!s.loading && s.data?.isEmpty() == true)
             item { ErrorPane("Belum ada tontonan yang disimpan.") }
-        items(s.data ?: emptyList(), key = { it.animeId }) { e ->
+        items((s.data ?: emptyList()).filter { prefs.adult || !ContentPolicy.adult(it.animeId, it.title) }, key = { it.animeId }) { e ->
             Row(
                 Modifier.fillMaxWidth()
                     .clickable(enabled = e.episodeSlug != null) { e.episodeSlug?.let(onWatch) }
@@ -428,7 +415,8 @@ fun HistoryScreen(vm: MainViewModel, onWatch: (String) -> Unit) {
 
 @Composable
 fun FavoritesScreen(vm: MainViewModel, onAnime: (String) -> Unit) {
-    val s by vm.favorites.collectAsState()
+    val prefs by vm.settings.collectAsStateWithLifecycle()
+    val s by vm.favorites.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.favorites() }
     LazyVerticalGrid(
         GridCells.Adaptive(118.dp),
@@ -447,7 +435,7 @@ fun FavoritesScreen(vm: MainViewModel, onAnime: (String) -> Unit) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ErrorPane("Anime favoritmu akan muncul di sini.")
             }
-        items(s.data ?: emptyList(), key = { it.animeId }) { e ->
+        items((s.data ?: emptyList()).filter { prefs.adult || !ContentPolicy.adult(it.animeId, it.title) }, key = { it.animeId }) { e ->
             AnimeTile(AnimeCard(e.animeId, e.title, e.poster), { onAnime(e.animeId) })
         }
     }
@@ -459,8 +447,9 @@ fun AccountScreen(
     onLogin: () -> Unit,
     onFavorites: () -> Unit,
     onInbox: () -> Unit,
+    onSettings: () -> Unit,
 ) {
-    val s by vm.settings.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var ready by remember { mutableStateOf<Boolean?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -482,7 +471,16 @@ fun AccountScreen(
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-        PageTitle("Ruangmu", s.user?.username ?: "Jelajahi AzNime sebagai tamu.")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { PageTitle("Profil", s.user?.username ?: "Akun AzNime") }
+            IconButton(onClick = onSettings, modifier = Modifier.padding(end = 12.dp)) {
+                Icon(Icons.Default.Settings, "Pengaturan")
+            }
+        }
+        ListItem(headlineContent = { Text("Pengaturan") },
+            supportingContent = { Text("NSFW, riwayat, animasi, dan Credit") },
+            leadingContent = { Icon(Icons.Default.Settings, null) }, modifier = Modifier.clickable(onClick = onSettings))
         if (s.user != null)
             Text(s.user!!.email, color = Muted, modifier = Modifier.padding(horizontal = 20.dp))
         else
@@ -607,7 +605,7 @@ fun AccountScreen(
 
 @Composable
 fun InboxScreen(vm: MainViewModel, onOpen: (String) -> Unit) {
-    val entries by vm.inbox.collectAsState()
+    val entries by vm.inbox.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.inbox() }
     LazyColumn {
         item { PageTitle("Notifikasi") }

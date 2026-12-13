@@ -1,5 +1,6 @@
 package com.aznime.app
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -38,7 +39,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AzNimeTheme {
                 val vm: MainViewModel = viewModel()
-                val pending by path.collectAsState()
+                val pending by path.collectAsStateWithLifecycle()
                 AzNimeApp(vm, pending) { path.value = null }
             }
         }
@@ -56,7 +57,8 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) {
-    val settings by vm.settings.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    if (settings.accepted && settings.onboarded) AppUpdatePrompt(vm.repo.http)
     var splash by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         delay(650)
@@ -67,16 +69,16 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
             splash || !settings.ready -> SplashScreen()
             !settings.accepted -> Box(Modifier.safeDrawingPadding()) { Disclaimer { vm.accept() } }
             !settings.onboarded ->
-                Box(Modifier.safeDrawingPadding()) { Onboarding { vm.onboardingDone() } }
-            settings.token == null && !settings.guest ->
-                Box(Modifier.safeDrawingPadding()) { LoginScreen(vm) { vm.guest() } }
+                Box(Modifier.safeDrawingPadding()) { Onboarding(reduceMotion = settings.reduceMotion) { vm.onboardingDone() } }
+            settings.token == null ->
+                Box(Modifier.safeDrawingPadding()) { LoginScreen(vm) }
             else -> {
                 val nav = rememberNavController()
                 val entry by nav.currentBackStackEntryAsState()
                 val route = entry?.destination?.route ?: "home"
                 var fullscreen by remember { mutableStateOf(false) }
                 val snackbar = remember { SnackbarHostState() }
-                val notice by vm.notice.collectAsState()
+                val notice by vm.notice.collectAsStateWithLifecycle()
                 val tabs = remember {
                     listOf(
                         Tab("home", "Beranda", Icons.Default.Home),
@@ -188,8 +190,9 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
                         }
                         composable("history") { HistoryScreen(vm, ::watch) }
                         composable("account") {
-                            AccountScreen(vm, { go("login") }, { go("favorites") }, { go("inbox") })
+                            AccountScreen(vm, { go("login") }, { go("favorites") }, { go("inbox") }, { go("settings") })
                         }
+                        composable("settings") { SettingsScreen(vm) }
                         composable("favorites") {
                             FavoritesScreen(vm) { go("anime/${Uri.encode(it)}") }
                         }
@@ -198,7 +201,7 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
                             LaunchedEffect(settings.token) {
                                 if (settings.token != null) nav.popBackStack()
                             }
-                            LoginScreen(vm) { nav.popBackStack() }
+                            LoginScreen(vm)
                         }
                         composable("anime/{id}") { back ->
                             val id = back.arguments?.getString("id") ?: return@composable
@@ -206,8 +209,8 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
                         }
                         composable("watch/{id}") { back ->
                             val id = back.arguments?.getString("id") ?: return@composable
-                            val s by vm.watch.collectAsState()
-                            LaunchedEffect(id, settings.token) { vm.watch(id) }
+                            val s by vm.watch.collectAsStateWithLifecycle()
+                            LaunchedEffect(id, settings.token, settings.adult) { vm.watch(id) }
                             when {
                                 s.loading -> LoadingPane()
                                 s.error != null ->

@@ -16,18 +16,14 @@ class OnboardingTest {
     }
 
     @Test
-    fun acceptOnboardingAndGuestNavigation() {
-        waitText("Accept · Saya mengerti")
-        compose.onNodeWithText("Accept · Saya mengerti").performScrollTo().performClick()
+    fun acceptOnboardingAndRequireGoogleLogin() {
+        waitText("OK, saya mengerti")
+        compose.onNodeWithText("OK, saya mengerti").performScrollTo().performClick()
         waitText("Lewati")
         compose.onNodeWithContentDescription("Maskot Aomi").assertExists()
         compose.onNodeWithText("Lewati").performClick()
-        waitText("Jelajahi sebagai tamu")
-        compose.onNodeWithText("Jelajahi sebagai tamu").performScrollTo().performClick()
-        waitText("Beranda")
-        compose.onNodeWithText("Akun").performClick()
-        waitText("Ruangmu")
-        compose.onNodeWithText("Riwayat").performClick()
-        waitText("Lanjut menonton")
+        waitText("Lanjutkan dengan Google")
+        compose.onNodeWithText("Jelajahi sebagai tamu").assertDoesNotExist()
+        compose.onNodeWithText("Beranda").assertDoesNotExist()
     }
 }

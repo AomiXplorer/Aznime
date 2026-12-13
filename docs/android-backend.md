@@ -47,7 +47,7 @@ Keep existing Supabase, Redis, `AUTH_SECRET`, Google and Telegram credentials. A
 | TELEGRAM_BOT_USERNAME | Existing bot username without `@`, for the link URL |
 | CRON_SECRET | Random secret for the trusted scheduler |
 
-`GOOGLE_CLIENT_ID` must be the web audience associated with the registered Android OAuth client. `GOOGLE_CLIENT_SECRET`, Supabase service role, Redis token, FCM private key and bot token never appear in mobile config. An anon Supabase key is unnecessary because Android uses the authorized backend, not direct table access.
+`MOBILE_GOOGLE_CLIENT_ID` (falling back to `GOOGLE_CLIENT_ID`) must be the web audience associated with the registered Android OAuth client. Keep the website client unchanged when Android uses a separate Firebase project. `GOOGLE_CLIENT_SECRET`, Supabase service role, Redis token, FCM private key and bot token never appear in mobile config. An anon Supabase key is unnecessary because Android uses the authorized backend, not direct table access.
 
 Schedule authenticated calls to `/api/mobile/v1/jobs`. No paid plan or automatic external scheduler was provisioned. Choose an interval supported by the owner's Vercel plan or trusted scheduler; do not put the cron secret in the URL. Vercel cron limitations must be checked before configuration. No broadcast tests were sent to real users.
 

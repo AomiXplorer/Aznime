@@ -59,15 +59,14 @@ class NativePlaybackTest {
         val app = context.applicationContext as AzNimeApplication
         runBlocking {
             app.store.settings.first { it.ready }
-            app.store.logout()
+            org.junit.Assume.assumeTrue("Requires a real signed-in Google test account", app.store.token != null)
             app.store.accept()
             app.store.onboardingDone()
-            app.store.guest()
-            app.store.settings.first { it.accepted && it.onboarded && it.guest && it.token == null }
         }
         compose.activityRule.scenario.onActivity { activity ->
             activity.startActivity(
-                Intent(activity, MainActivity::class.java)
+                // Preserve the launch action/categories used by ActivityScenario's monitor.
+                Intent(activity.intent).setClass(activity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     .putExtra("path", "/watch/$episode")
             )
@@ -176,10 +175,33 @@ class NativePlaybackTest {
         }
         capture("qa-native-playback.png")
         compose.onNodeWithContentDescription("Keluar layar penuh").performClick()
-        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        instrumentation.runOnMainSync {
-            assertFalse("Playback continued in background", player.isPlaying)
+        compose.waitUntil(30_000) {
+            var foreground = false
+            compose.activityRule.scenario.onActivity { activity ->
+                foreground = activity.lifecycle.currentState == Lifecycle.State.RESUMED &&
+                    activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED &&
+                    player.isPlaying
+            }
+            foreground
         }
+        // Exercise actual Home navigation. ActivityScenario's synthetic stop activity
+        // can remain translucent/PAUSED during the emulator's orientation transition.
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        compose.waitUntil(30_000) {
+            var paused = false
+            compose.activityRule.scenario.onActivity { activity ->
+                paused = activity.lifecycle.currentState == Lifecycle.State.CREATED &&
+                    !player.isPlaying
+            }
+            paused
+        }
+        instrumentation.runOnMainSync { assertFalse(player.isPlaying) }
+        println("Native playback paused after Home navigation")
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertNull(failure.get())
     }

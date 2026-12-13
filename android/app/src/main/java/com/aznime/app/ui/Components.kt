@@ -16,7 +16,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
 import com.aznime.app.data.AnimeCard
 
 fun openWeb(context: Context, raw: String) {
@@ -39,22 +41,14 @@ fun Brand(modifier: Modifier = Modifier) {
 
 @Composable
 fun Poster(url: String?, title: String, modifier: Modifier = Modifier) {
-    SubcomposeAsyncImage(
-        model = url,
-        contentDescription = title,
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(Surface),
-        contentScale = ContentScale.Crop,
-        loading = {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Image, null, tint = Muted)
-            }
-        },
-        error = {
-            Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
-                Text(title.take(36), style = MaterialTheme.typography.labelSmall, color = Muted)
-            }
-        },
-    )
+    val context = LocalContext.current
+    val model = androidx.compose.runtime.remember(url, context) {
+        ImageRequest.Builder(context).data(url).size(420, 600).crossfade(false).build()
+    }
+    Box(modifier.clip(RoundedCornerShape(6.dp)).background(Surface)) {
+        AsyncImage(model = model, contentDescription = title,
+            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
 }
 
 @Composable

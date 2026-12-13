@@ -33,5 +33,5 @@ class AzNimeApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this).okHttpClient(repository.http).crossfade(true).build()
+        ImageLoader.Builder(this).okHttpClient(repository.http).crossfade(false).build()
 }
