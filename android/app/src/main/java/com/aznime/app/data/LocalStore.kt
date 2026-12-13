@@ -39,7 +39,13 @@ class LocalStore(context: Context, scope: CoroutineScope) {
             data.data
                 .catch { emit(emptyPreferences()) }
                 .collect { p ->
-                    val token = p[stringPreferencesKey("session")]?.let { decrypt(it) }
+                    val token =
+                        p[stringPreferencesKey("session")]
+                            ?.takeIf {
+                                (p[longPreferencesKey("expiresAt")] ?: 0) >
+                                    System.currentTimeMillis()
+                            }
+                            ?.let { decrypt(it) }
                     val user =
                         p[stringPreferencesKey("user")]?.let {
                             runCatching { gson.fromJson(it, User::class.java) }.getOrNull()
@@ -79,7 +85,9 @@ class LocalStore(context: Context, scope: CoroutineScope) {
         val encrypted = encrypt(r.token)
         data.edit {
             it[stringPreferencesKey("session")] = encrypted
+            it[longPreferencesKey("expiresAt")] = r.expiresAt
             it[stringPreferencesKey("user")] = gson.toJson(r.user)
+            it[stringPreferencesKey("push")] = gson.toJson(PushPreferences())
             it[booleanPreferencesKey("guest")] = false
         }
     }
@@ -87,6 +95,7 @@ class LocalStore(context: Context, scope: CoroutineScope) {
     suspend fun logout() {
         data.edit {
             it.remove(stringPreferencesKey("session"))
+            it.remove(longPreferencesKey("expiresAt"))
             it.remove(stringPreferencesKey("user"))
             it[stringPreferencesKey("push")] = gson.toJson(PushPreferences())
             it[booleanPreferencesKey("guest")] = true
@@ -130,7 +139,25 @@ class LocalStore(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun record(item: History) {
-        history(listOf(item) + history().filterNot { it.animeId == item.animeId })
+        val key = stringPreferencesKey("history:" + owner())
+        data.edit { p ->
+            val old =
+                p[key]?.let { raw ->
+                    runCatching {
+                            gson.fromJson<List<History>>(
+                                raw,
+                                object : TypeToken<List<History>>() {}.type,
+                            )
+                        }
+                        .getOrNull()
+                } ?: emptyList()
+            p[key] =
+                gson.toJson(
+                    (listOf(item) + old.filterNot { it.animeId == item.animeId })
+                        .sortedByDescending { it.updatedAt }
+                        .take(100)
+                )
+        }
     }
 
     suspend fun position(id: String) = history().firstOrNull { it.episodeSlug == id }?.position ?: 0
@@ -144,13 +171,25 @@ class LocalStore(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun addInbox(item: InboxItem): Boolean {
-        val old = inbox()
-        if (old.any { it.id == item.id }) return false
-        data.edit {
-            it[stringPreferencesKey("inbox:" + owner())] =
-                gson.toJson((listOf(item) + old).take(100))
+        val key = stringPreferencesKey("inbox:" + owner())
+        var inserted = false
+        data.edit { p ->
+            val old =
+                p[key]?.let { raw ->
+                    runCatching {
+                            gson.fromJson<List<InboxItem>>(
+                                raw,
+                                object : TypeToken<List<InboxItem>>() {}.type,
+                            )
+                        }
+                        .getOrNull()
+                } ?: emptyList()
+            if (old.none { it.id == item.id }) {
+                p[key] = gson.toJson((listOf(item) + old).take(100))
+                inserted = true
+            }
         }
-        return true
+        return inserted
     }
 
     private fun key(): SecretKey {

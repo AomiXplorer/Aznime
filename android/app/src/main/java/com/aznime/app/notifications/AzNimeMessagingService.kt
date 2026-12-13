@@ -75,11 +75,15 @@ class AzNimeMessagingService : FirebaseMessagingService() {
             val s = app.store.settings.first { it.ready }
             if (s.token == null) return@launch
             val d = message.data
+            if (d["userId"] != s.user?.id) return@launch
             val category = d["category"] ?: return@launch
             val allowed =
                 s.preferences.enabled &&
                     when (category) {
-                        "episodes" -> s.preferences.episodes || s.preferences.following
+                        "episodes" ->
+                            s.preferences.episodes ||
+                                (s.preferences.following &&
+                                    d["animeId"] in s.preferences.followed_anime_ids)
                         "announcements" -> s.preferences.announcements
                         "updates" -> s.preferences.updates
                         else -> false

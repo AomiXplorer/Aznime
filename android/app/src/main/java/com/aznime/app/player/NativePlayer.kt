@@ -1,8 +1,8 @@
 package com.aznime.app.player
 
-import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.*
@@ -40,7 +39,7 @@ fun NativePlayer(
     onEpisode: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val activity = LocalContext.current as Activity
+    val activity = LocalActivity.current ?: return
     val owner = LocalLifecycleOwner.current
     val app = activity.application as AzNimeApplication
     var selected by
@@ -230,7 +229,7 @@ fun NativePlayer(
                 }
         }
         if (!fullscreen)
-            Column(Modifier.padding(18.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) {
                 Text(e.title, style = MaterialTheme.typography.titleMedium)
                 Text(source?.name ?: "Server tidak tersedia", color = Muted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

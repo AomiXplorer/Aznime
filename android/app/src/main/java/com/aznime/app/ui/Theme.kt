@@ -51,6 +51,6 @@ fun AzNimeTheme(content: @Composable () -> Unit) {
                 bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 21.sp),
                 labelLarge = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             ),
-        content = content,
+        content = { Surface(color = Canvas, contentColor = Color(0xFFF4F4F5)) { content() } },
     )
 }

@@ -100,8 +100,12 @@ fun HomeScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit, onCatalog: (Strin
 @Composable
 fun CatalogScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit) {
     val s by vm.catalog.collectAsState()
+    val filters by vm.filters.collectAsState()
     val grid = rememberLazyGridState()
-    LaunchedEffect(Unit) { if (s.items.isEmpty() && !s.loading) vm.query(s.query) }
+    LaunchedEffect(Unit) {
+        vm.loadFilters()
+        if (s.items.isEmpty() && !s.loading) vm.query(s.query)
+    }
     val more by remember {
         derivedStateOf {
             grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let {
@@ -136,9 +140,21 @@ fun CatalogScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit) {
                     "popular" to "Populer",
                 )
                 .forEach { (v, l) ->
-                    FilterChip(s.filter == v, { vm.query(s.query, v) }, label = { Text(l) })
+                    FilterChip(s.filter == v, { vm.query("", v) }, label = { Text(l) })
                 }
         }
+        if (s.query.isBlank())
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CatalogFilter("Genre", filters["genre"].orEmpty(), s.genre) {
+                    vm.query("", genre = it)
+                }
+                CatalogFilter("Tipe", (filters["type"] ?: filters["tipe"]).orEmpty(), s.type) {
+                    vm.query("", type = it)
+                }
+            }
         LazyVerticalGrid(
             GridCells.Adaptive(118.dp),
             state = grid,
@@ -154,6 +170,44 @@ fun CatalogScreen(vm: MainViewModel, onCard: (AnimeCard) -> Unit) {
             if (!s.loading && s.error == null && s.items.isEmpty())
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     ErrorPane("Belum ada anime yang sesuai.")
+                }
+        }
+    }
+}
+
+@Composable
+private fun CatalogFilter(
+    label: String,
+    options: List<FilterOption>,
+    selected: String,
+    choose: (String) -> Unit,
+) {
+    if (options.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(options.firstOrNull { it.value == selected }?.label ?: label)
+            Icon(Icons.Default.ExpandMore, null, Modifier.size(18.dp))
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Semua $label") },
+                onClick = {
+                    open = false
+                    choose("")
+                },
+            )
+            options
+                .filter { it.value.isNotBlank() }
+                .distinctBy { it.value }
+                .forEach { item ->
+                    DropdownMenuItem(
+                        text = { Text(item.label) },
+                        onClick = {
+                            open = false
+                            choose(item.value)
+                        },
+                    )
                 }
         }
     }

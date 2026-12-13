@@ -1,6 +1,6 @@
 package com.aznime.app.ui
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -20,7 +20,9 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen() {
-    val alpha by animateFloatAsState(1f, tween(450), label = "logo")
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(450), label = "logo")
     Box(Modifier.fillMaxSize().background(Canvas), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -35,7 +37,7 @@ fun SplashScreen() {
 
 @Composable
 fun Disclaimer(onAccept: () -> Unit) {
-    val activity = LocalContext.current as Activity
+    val activity = LocalActivity.current ?: return
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -166,6 +168,7 @@ fun Onboarding(onDone: () -> Unit) {
 @Composable
 fun LoginScreen(vm: MainViewModel, onGuest: (() -> Unit)? = null) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val state by vm.loginState.collectAsState()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp),
@@ -189,8 +192,8 @@ fun LoginScreen(vm: MainViewModel, onGuest: (() -> Unit)? = null) {
         )
         Spacer(Modifier.height(28.dp))
         Button(
-            onClick = { vm.login(context as Activity) },
-            enabled = !state.loading,
+            onClick = { activity?.let { vm.login(it) } },
+            enabled = !state.loading && activity != null,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             colors =
                 ButtonDefaults.buttonColors(

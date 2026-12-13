@@ -24,8 +24,23 @@ class Repository(cacheDir: File, val store: LocalStore) {
                         .request()
                         .newBuilder()
                         .header("User-Agent", "AzNime-Android/${BuildConfig.VERSION_NAME}")
-                        .header("Accept", "application/json")
-                if (chain.request().url.host == BuildConfig.API_BASE_URL.toHttpUrl().host)
+                        .header(
+                            "Accept",
+                            if (
+                                chain.request().url.encodedPath.startsWith("/api/mobile/v1/") &&
+                                    !chain.request().url.encodedPath.endsWith("/media")
+                            )
+                                "application/json"
+                            else "*/*",
+                        )
+                val target = chain.request().url
+                val origin = BuildConfig.API_BASE_URL.toHttpUrl()
+                if (
+                    target.scheme == origin.scheme &&
+                        target.host == origin.host &&
+                        target.port == origin.port &&
+                        target.encodedPath.startsWith("/api/mobile/v1/")
+                )
                     store.token?.let { b.header("Authorization", "Bearer $it") }
                 chain.proceed(b.build())
             }
@@ -37,24 +52,22 @@ class Repository(cacheDir: File, val store: LocalStore) {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(AzNimeApi::class.java)
-    private val locks = ConcurrentHashMap<String, Mutex>()
+    private val locks = Array(32) { Mutex() }
     private val cache = ConcurrentHashMap<String, Pair<Long, Any>>()
 
     @Suppress("UNCHECKED_CAST")
     suspend fun <T : Any> cached(key: String, fetch: suspend () -> T): T =
-        locks
-            .computeIfAbsent(key) { Mutex() }
-            .withLock {
-                cache[key]
-                    ?.takeIf { System.currentTimeMillis() - it.first < 180000 }
-                    ?.let {
-                        return@withLock it.second as T
-                    }
-                val value = fetch()
-                if (cache.size >= 40) cache.remove(cache.keys.first())
-                cache[key] = System.currentTimeMillis() to value
-                value
-            }
+        locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
+            cache[key]
+                ?.takeIf { System.currentTimeMillis() - it.first < 180000 }
+                ?.let {
+                    return@withLock it.second as T
+                }
+            val value = fetch()
+            if (cache.size >= 40) cache.remove(cache.keys.first())
+            cache[key] = System.currentTimeMillis() to value
+            value
+        }
 
     fun invalidate(key: String) {
         cache.remove(key)

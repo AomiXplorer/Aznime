@@ -4,6 +4,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val signingValues =
+    listOf(
+            "AZNIME_KEYSTORE_FILE",
+            "AZNIME_KEYSTORE_PASSWORD",
+            "AZNIME_KEY_ALIAS",
+            "AZNIME_KEY_PASSWORD",
+        )
+        .associateWith { providers.environmentVariable(it).orNull }
+
+require(
+    signingValues.values.all { it == null } || signingValues.values.all { !it.isNullOrBlank() }
+) {
+    "Release signing requires all four AZNIME_KEYSTORE_* / AZNIME_KEY_* variables."
+}
+
 android {
     namespace = "com.aznime.app"
     compileSdk = 35
@@ -25,8 +40,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    if (signingValues.values.all { !it.isNullOrBlank() })
+        signingConfigs {
+            create("production") {
+                storeFile = file(signingValues.getValue("AZNIME_KEYSTORE_FILE")!!)
+                storePassword = signingValues.getValue("AZNIME_KEYSTORE_PASSWORD")
+                keyAlias = signingValues.getValue("AZNIME_KEY_ALIAS")
+                keyPassword = signingValues.getValue("AZNIME_KEY_PASSWORD")
+            }
+        }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("production")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -42,6 +67,7 @@ android {
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     testOptions { unitTests.isReturnDefaultValues = true }
+    testBuildType = "qa"
 }
 
 dependencies {

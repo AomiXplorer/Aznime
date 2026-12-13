@@ -3,10 +3,12 @@ package com.aznime.app.ui
 import android.app.*
 import androidx.credentials.*
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.*
 import com.aznime.app.AzNimeApplication
 import com.aznime.app.data.*
-import com.google.android.libraries.identity.googleid.*
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -20,6 +22,8 @@ data class CatalogState(
     val items: List<AnimeCard> = emptyList(),
     val query: String = "",
     val filter: String = "",
+    val genre: String = "",
+    val type: String = "",
     val nextPage: Int? = 1,
     val loading: Boolean = false,
     val error: String? = null,
@@ -32,6 +36,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings = store.settings
     val home = MutableStateFlow(Loadable<HomeFeed>())
     val catalog = MutableStateFlow(CatalogState())
+    val filters = MutableStateFlow<Map<String, List<FilterOption>>>(emptyMap())
     val detail = MutableStateFlow(Loadable<AnimeDetail>())
     val watch = MutableStateFlow(Loadable<WatchEpisode>())
     val schedule = MutableStateFlow(Loadable<ScheduleFeed>())
@@ -102,10 +107,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         watchJob = viewModelScope.launch { load(watch) { repo.api.episode(id) } }
     }
 
-    fun query(value: String, filter: String = catalog.value.filter) {
+    fun loadFilters() =
+        viewModelScope.launch {
+            try {
+                filters.value = repo.cached("filters") { repo.api.filters() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                /* Catalog remains usable if the provider's filter page is down. */
+            }
+        }
+
+    fun query(
+        value: String,
+        filter: String = catalog.value.filter,
+        genre: String = catalog.value.genre,
+        type: String = catalog.value.type,
+    ) {
         searchJob?.cancel()
         catalogJob?.cancel()
-        catalog.value = CatalogState(query = value, filter = filter, loading = true)
+        catalog.value =
+            CatalogState(query = value, filter = filter, genre = genre, type = type, loading = true)
         searchJob =
             viewModelScope.launch {
                 delay(if (value.isNotBlank()) 400 else 0)
@@ -130,6 +152,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         page,
                         old.filter.takeIf { it == "ongoing" || it == "completed" },
                         if (old.filter == "popular") "popular" else null,
+                        old.genre.takeIf { it.isNotBlank() },
+                        old.type.takeIf { it.isNotBlank() },
                     )
             catalog.value =
                 old.copy(
@@ -208,7 +232,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             activity,
                             GetCredentialRequest.Builder().addCredentialOption(option).build(),
                         )
-                val token = GoogleIdTokenCredential.createFrom(r.credential.data).idToken
+                val credential = r.credential
+                if (
+                    credential !is CustomCredential ||
+                        credential.type !in
+                            setOf(
+                                GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL,
+                                GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL,
+                            )
+                ) {
+                    error("Unsupported credential type")
+                }
+                val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
                 val guest = store.history()
                 val s = repo.api.login(LoginBody(challenge.challengeId, token))
                 store.session(s)
@@ -223,6 +258,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (_: GetCredentialCancellationException) {
                 loginState.value = Loadable(error = "Login dibatalkan.")
+            } catch (_: NoCredentialException) {
+                loginState.value =
+                    Loadable(
+                        error =
+                            "Tidak ada akun Google yang tersedia. Tambahkan akun Google di perangkat lalu coba lagi."
+                    )
             } catch (e: Exception) {
                 loginState.value = Loadable(error = errorMessage(e))
             }

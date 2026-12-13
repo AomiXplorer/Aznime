@@ -1,16 +1,5 @@
-import {
-  getDetail,
-  getEpisode,
-  getHome,
-  getOngoing,
-  getSchedule,
-} from "../scraper";
-import type {
-  AnimeCardItem,
-  EpisodeSummary,
-  EpisodeNavLink,
-  MirrorServer,
-} from "../scraper/types";
+import { getDetail, getEpisode, getHome, getOngoing, getSchedule } from '../scraper';
+import type { AnimeCardItem, EpisodeSummary, EpisodeNavLink, MirrorServer } from '../scraper/types';
 import {
   getMalzDetail,
   getMalzStream,
@@ -23,42 +12,32 @@ import {
   malzToEpisodeSummary,
   malzSinonimList,
   malzStatusLabel,
-} from "../malz";
-import {
-  getHidoriTitleIndex,
-  getMalzArchivePool,
-  mergeAnimeCards,
-} from "../sources";
-import { withoutAdult } from "../adult";
-import { absoluteUrl, SITE_URL } from "../site";
-import { episodeNumberFromTitle } from "../episode-format";
-import { isEpisodeLocked } from "../auth/episode-policy";
-import { MobileError } from "./auth";
+} from '../malz';
+import { getHidoriTitleIndex, getMalzArchivePool, mergeAnimeCards } from '../sources';
+import { withoutAdult } from '../adult';
+import { absoluteUrl, SITE_URL } from '../site';
+import { episodeNumberFromTitle } from '../episode-format';
+import { isEpisodeLocked } from '../auth/episode-policy';
+import { MobileError } from './auth';
 export function validMobileSlug(raw: string) {
   if (!/^[a-z0-9][a-z0-9._-]{0,299}$/i.test(raw))
-    throw new MobileError(400, "ID anime tidak valid.");
+    throw new MobileError(400, 'ID anime tidak valid.');
   return raw;
 }
 function image(raw: string | null | undefined) {
   if (!raw) return null;
   const u = new URL(raw, SITE_URL);
-  if (u.origin === SITE_URL && u.pathname === "/api/img")
-    u.pathname = "/api/mobile/v1/image";
+  if (u.origin === SITE_URL && u.pathname === '/api/img') u.pathname = '/api/mobile/v1/image';
   else if (
-    [
-      "v10.hidoristream.online",
-      "hidoristream.online",
-      "nimegami.id",
-      "s4.anilist.co",
-    ].includes(u.hostname)
+    ['v10.hidoristream.online', 'hidoristream.online', 'nimegami.id', 's4.anilist.co'].includes(
+      u.hostname,
+    )
   )
-    return absoluteUrl(
-      "/api/mobile/v1/image?u=" + encodeURIComponent(u.href) + "&w=400",
-    );
+    return absoluteUrl('/api/mobile/v1/image?u=' + encodeURIComponent(u.href) + '&w=400');
   return u.href;
 }
 export function mobileCard(
-  c: Pick<AnimeCardItem, "slug" | "title" | "poster"> & Partial<AnimeCardItem>,
+  c: Pick<AnimeCardItem, 'slug' | 'title' | 'poster'> & Partial<AnimeCardItem>,
 ) {
   return {
     id: c.slug,
@@ -67,7 +46,7 @@ export function mobileCard(
     type: c.type || null,
     status: c.status || null,
     episode: c.episode || null,
-    kind: c.kind || "anime",
+    kind: c.kind || 'anime',
   };
 }
 const ep = (e: EpisodeSummary | EpisodeNavLink) => ({
@@ -82,11 +61,11 @@ export async function mobileHome() {
     getMalzArchivePool(),
     getHidoriTitleIndex(),
   ]);
-  if (h.status === "rejected" && a.status === "rejected")
-    throw new MobileError(502, "Beranda sedang tidak tersedia.");
-  const home = h.status === "fulfilled" ? h.value : null,
-    archive = a.status === "fulfilled" ? a.value : [],
-    keys = i.status === "fulfilled" ? i.value : new Set<string>();
+  if (h.status === 'rejected' && a.status === 'rejected')
+    throw new MobileError(502, 'Beranda sedang tidak tersedia.');
+  const home = h.status === 'fulfilled' ? h.value : null,
+    archive = a.status === 'fulfilled' ? a.value : [],
+    keys = i.status === 'fulfilled' ? i.value : new Set<string>();
   return {
     featured: withoutAdult(home?.featured || [])
       .slice(0, 5)
@@ -97,14 +76,12 @@ export async function mobileHome() {
         type: f.type,
         status: f.status,
         episode: null,
-        kind: "anime",
+        kind: 'anime',
       })),
-    latest: withoutAdult(
-      mergeAnimeCards(home?.latestRelease || [], archive.slice(0, 8), keys),
-    )
+    latest: withoutAdult(mergeAnimeCards(home?.latestRelease || [], archive.slice(0, 8), keys))
       .slice(0, 20)
       .map(mobileCard),
-    ongoing: withoutAdult(o.status === "fulfilled" ? o.value.results : [])
+    ongoing: withoutAdult(o.status === 'fulfilled' ? o.value.results : [])
       .slice(0, 14)
       .map(mobileCard),
     completed: withoutAdult(home?.completedLatest || [])
@@ -137,9 +114,7 @@ export async function mobileDetail(slug: string, page = 1) {
       totalEpisodes: all.length,
       episodes: all.slice((page - 1) * perPage, page * perPage).map(ep),
       nextPage: page * perPage < all.length ? page + 1 : null,
-      recommendations: withoutAdult((d.season || []).map(malzToCard)).map(
-        mobileCard,
-      ),
+      recommendations: withoutAdult((d.season || []).map(malzToCard)).map(mobileCard),
     };
   }
   const d = await getDetail(slug),
@@ -149,8 +124,8 @@ export async function mobileDetail(slug: string, page = 1) {
     title: d.title,
     poster: image(d.poster),
     synopsis: d.synopsis,
-    altTitles: (d.altTitle || "").split(","),
-    year: d.info["Dirilis"] || d.info["Released"] || "",
+    altTitles: (d.altTitle || '').split(','),
+    year: d.info['Dirilis'] || d.info['Released'] || '',
     status: d.info.Status,
     type: d.info.Tipe,
     rating: d.rating,
@@ -168,12 +143,9 @@ function media(servers: MirrorServer[]) {
       name: s.name,
       type: s.type,
       url: s.url
-        ? absoluteUrl(s.url).replace(
-            SITE_URL + "/api/video?",
-            SITE_URL + "/api/mobile/v1/media?",
-          )
+        ? absoluteUrl(s.url).replace(SITE_URL + '/api/video?', SITE_URL + '/api/mobile/v1/media?')
         : null,
-      native: s.type === "hls" || s.type === "video",
+      native: s.type === 'hls' || s.type === 'video',
       provider: s.provider || null,
     }))
     .sort((a, b) => Number(b.native) - Number(a.native));
@@ -182,18 +154,16 @@ export async function mobileEpisode(slug: string, signedIn: boolean) {
   validMobileSlug(slug);
   const id = malzEpisodeIdFromSlug(slug);
   if (id) {
-    const number = id.slice(id.lastIndexOf("#") + 1);
+    const number = id.slice(id.lastIndexOf('#') + 1);
     if (isEpisodeLocked(number, signedIn))
-      throw new MobileError(401, "Episode ini memerlukan login.");
+      throw new MobileError(401, 'Episode ini memerlukan login.');
     const s = await getMalzStream(id);
-    if (!s.episode) throw new MobileError(404, "Episode tidak ditemukan.");
+    if (!s.episode) throw new MobileError(404, 'Episode tidak ditemukan.');
     const current = s.episode,
       d = await getMalzDetail(current.id_anime),
       at = d.episodes.findIndex((e) => e.id === current.id),
       nav = (n: number) =>
-        d.episodes[n]
-          ? ep(malzToEpisodeSummary(d.episodes[n], d.anime.judul))
-          : null;
+        d.episodes[n] ? ep(malzToEpisodeSummary(d.episodes[n], d.anime.judul)) : null;
     return {
       id: slug,
       title: current.judul,
@@ -204,13 +174,13 @@ export async function mobileEpisode(slug: string, signedIn: boolean) {
       servers: media(malzServersToMirrors(s.servers)),
       prev: nav(at + 1),
       next: nav(at - 1),
-      webUrl: absoluteUrl("/watch/" + slug),
+      webUrl: absoluteUrl('/watch/' + slug),
     };
   }
   const e = await getEpisode(slug),
     number = episodeNumberFromTitle(e.title);
   if (isEpisodeLocked(number, signedIn))
-    throw new MobileError(401, "Episode ini memerlukan login.");
+    throw new MobileError(401, 'Episode ini memerlukan login.');
   return {
     id: slug,
     title: e.title,
@@ -221,7 +191,7 @@ export async function mobileEpisode(slug: string, signedIn: boolean) {
     servers: media(e.servers),
     prev: e.navigation.prev ? ep(e.navigation.prev) : null,
     next: e.navigation.next ? ep(e.navigation.next) : null,
-    webUrl: absoluteUrl("/watch/" + slug),
+    webUrl: absoluteUrl('/watch/' + slug),
   };
 }
 export async function mobileSchedule() {

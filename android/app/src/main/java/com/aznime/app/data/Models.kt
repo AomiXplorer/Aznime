@@ -23,6 +23,8 @@ data class HomeFeed(
 
 data class CatalogPage(val items: List<AnimeCard> = emptyList(), val nextPage: Int? = null)
 
+data class FilterOption(val value: String = "", val label: String = "")
+
 @Immutable
 data class Episode(val id: String? = null, val title: String = "", val number: String? = null)
 
