@@ -118,6 +118,7 @@ object NativeTitles {
             )) s = s.replace(Regex("\\b$roman\\b"), number.toString())
         s =
             s.replace(Regex("\\b(\\d+)(?:st|nd|rd|th) season\\b"), "season $1")
+                .replace(Regex("\\bseason\\s+1\\b"), " ")
                 .replace(Regex("\\bseason\\s+(\\d+)\\b"), "$1")
                 .replace(Regex("([a-z])\\1+"), "$1")
                 .replace(Regex("^the\\s+"), "")

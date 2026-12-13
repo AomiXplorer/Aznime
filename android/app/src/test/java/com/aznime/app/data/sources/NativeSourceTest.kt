@@ -190,6 +190,23 @@ class NativeSourceTest {
     }
 
     @Test
+    fun legacyFavoriteAndHistoryIdentifiersSurviveNativeProviderResolution() = runBlocking {
+        server.enqueue(MockResponse().setBody(flightDetail()))
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """<video data-media-id="123" data-src="https://stream-stor.berkasdrive.com/v/test-media.mp4"></video>"""
+                )
+        )
+        val repository = NativeAnimeRepository(http, {}, other.url("/"), server.url("/"))
+        assertEquals("sanka-overlord-sub-indo", repository.anime("sanka-overlord-sub-indo").id)
+        assertEquals(
+            "anisail-ep-overlord-sub-indo-episode-1",
+            repository.episode("anisail-ep-overlord-sub-indo-episode-1").id,
+        )
+    }
+
+    @Test
     fun nimegamiFlightDataResolvesBerkasDriveDirectlyAndDoesNotMixEpisodes() = runBlocking {
         server.enqueue(MockResponse().setBody(flightDetail()))
         server.enqueue(
@@ -262,6 +279,8 @@ class NativeSourceTest {
         )
         assertEquals(NativeTitles.key("Overlord Season II"), NativeTitles.key("Overlord Season 2"))
         assertEquals(NativeTitles.key("Overlord 2"), NativeTitles.key("Overlord Season 2"))
+        assertEquals(NativeTitles.key("Overlord"), NativeTitles.key("Overlord Season 1"))
+        assertNotEquals(NativeTitles.key("Overlord"), NativeTitles.key("Overlord Season 2"))
         assertEquals(
             NativeTitles.key("Naruto Shippuuden [BD]"),
             NativeTitles.key("Naruto Shippuden"),

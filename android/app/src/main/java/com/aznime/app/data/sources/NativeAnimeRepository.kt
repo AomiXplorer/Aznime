@@ -105,11 +105,11 @@ class NativeAnimeRepository(
 
     suspend fun anime(id: String, page: Int = 1): AnimeDetail {
         require(page in 1..1000000)
-        return if (
-            id.startsWith("nimegami-") || id.startsWith("sanka-") || id.startsWith("anisail-")
-        )
-            nimegami.detail("nimegami-" + id.substringAfter('-'), page)
-        else hidori.detail(id, page)
+        val detail =
+            if (id.startsWith("nimegami-") || id.startsWith("sanka-") || id.startsWith("anisail-"))
+                nimegami.detail("nimegami-" + id.substringAfter('-'), page)
+            else hidori.detail(id, page)
+        return detail.copy(id = id)
     }
 
     suspend fun episode(id: String): WatchEpisode {
@@ -163,6 +163,9 @@ class NativeAnimeRepository(
                 }
                 .awaitAll()
         }
-        return e.copy(servers = servers.distinctBy { it.url }.sortedByDescending { it.native })
+        return e.copy(
+            id = id,
+            servers = servers.distinctBy { it.url }.sortedByDescending { it.native },
+        )
     }
 }

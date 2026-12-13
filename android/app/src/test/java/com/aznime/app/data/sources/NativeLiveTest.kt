@@ -12,8 +12,7 @@ import org.junit.Test
 
 /** Opt-in real provider test. Never replaces unavailable upstreams with fixtures. */
 class NativeLiveTest {
-    @Test
-    fun realGuestFlowFetchesAnimeAndImagesWithoutAzNime() = runBlocking {
+    private fun liveClient(hosts: MutableSet<String>): OkHttpClient {
         assumeTrue(
             "Enable explicitly for live upstream validation",
             System.getenv("AZNIME_RUN_LIVE") == "1",
@@ -21,7 +20,6 @@ class NativeLiveTest {
         System.getenv("AZNIME_TEST_TRUSTSTORE")?.let {
             System.setProperty("javax.net.ssl.trustStore", it)
         }
-        val hosts = linkedSetOf<String>()
         val b =
             OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
@@ -62,7 +60,13 @@ class NativeLiveTest {
                 }
             }
         }
-        val client = b.build()
+        return b.build()
+    }
+
+    @Test
+    fun realGuestFlowFetchesAnimeAndImagesWithoutAzNime() = runBlocking {
+        val hosts = linkedSetOf<String>()
+        val client = liveClient(hosts)
         val source =
             NativeAnimeRepository(
                 SourceHttp(client),
@@ -121,5 +125,35 @@ class NativeLiveTest {
                 }
             }
         println("LIVE requested hosts=${hosts.joinToString()}")
+    }
+
+    @Test
+    fun realNimegamiEpisodeSourcesAreParsedOnDeviceCode() = runBlocking {
+        val hosts = linkedSetOf<String>()
+        val client = liveClient(hosts)
+        val source = NimegamiSource(SourceHttp(client))
+        val detail = source.detail("nimegami-overlord", 1)
+        assertTrue(detail.episodes.isNotEmpty())
+        val first = detail.episodes.first { it.number?.toDoubleOrNull() == 1.0 }
+        val episode = source.episode(first.id!!) { require(it == "1") }
+        println(
+            "NIMEGAMI detail=${detail.title} episodes=${detail.totalEpisodes} direct=${episode.servers.count { it.native }} iframe=${episode.servers.count { !it.native }}"
+        )
+        assertTrue(
+            "Public episode must expose at least one available source",
+            episode.servers.isNotEmpty(),
+        )
+        val direct = episode.servers.firstOrNull { it.native }
+        if (direct != null) {
+            val request = Request.Builder().url(direct.url!!).header("Range", "bytes=0-1023")
+            direct.headers.forEach { (k, v) -> request.header(k, v) }
+            client.newCall(request.build()).execute().use { r ->
+                assertTrue("Provider media must respond", r.isSuccessful)
+                println(
+                    "NIMEGAMI native=${direct.name} media=${r.code} ${r.header("Content-Type")}"
+                )
+            }
+        }
+        println("NIMEGAMI hosts=${hosts.joinToString()}")
     }
 }

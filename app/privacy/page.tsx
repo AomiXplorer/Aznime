@@ -14,8 +14,13 @@ export default function Privacy() {
         dienkripsi dengan Android Keystore. Riwayat akun disinkronkan ketika kamu masuk.
       </p>
       <p>
-        Notifikasi bersifat opsional. Saat diaktifkan, Firebase Cloud Messaging memakai token
-        perangkat untuk pengiriman. Linking Telegram mengaitkan ID Telegram dengan akun melalui kode
+        Aplikasi Android mengambil katalog, gambar, dan video langsung dari penyedia sumber.
+        Penyedia tersebut menerima informasi jaringan yang diperlukan, termasuk alamat IP dan
+        permintaan judul atau episode. Kredensial akun AzNime tidak dikirim ke penyedia anime.
+      </p>
+      <p>
+        Notifikasi bersifat opsional. Firebase Cloud Messaging memakai token perangkat untuk
+        menyiapkan pengiriman bagi akun yang masuk. Linking Telegram mengaitkan ID Telegram dengan akun melalui kode
         sekali pakai. Matikan notifikasi di pengaturan aplikasi untuk menghentikan pengiriman.
       </p>
       <p>
