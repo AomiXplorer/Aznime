@@ -15,17 +15,20 @@ This is a development build on `feat/native-android`, reviewed in PR #22. Websit
 | Android lint | Zero errors, ten warnings: dependency versions, optional KTX style, and Google Credential Manager detector (credential types are explicitly validated) |
 | Website lint/TypeScript/production build | Passed after the direct-source privacy disclosure update |
 | APK signature | `apksigner verify` passed; `com.aznime.app`, min SDK 26, compile/target SDK 35 |
-| Current direct-source emulator | Real Media3 frame rendering, seek, quality, speed, fullscreen and background pause are being checked separately; a JVM HTTP response is not proof of decoded video |
-| Earlier emulator run | One fresh-install onboarding/navigation test passed on Android 10/API 29. Disclaimer, mascot, Skip, guest, Account and History were exercised. This run used the earlier backend data adapter and is historical |
+| Android real-network probe | NativeConnectionTest passed (one test, 103.999 seconds): actual Kotlin episode extraction and HTTP video bytes from BerkasDrive, using the app's repository and media client |
+| Current onboarding/navigation | OnboardingTest passed on the current direct-source APK (one test, 41.251 seconds): disclaimer Accept, original Aomi mascot, Skip, guest, Account and History |
+| Native player assertions | The final NativePlaybackTest reached both screenshot captures: preceding assertions for actual decoded/rendered frames, seek, a different quality URI with a new rendered frame and preserved position, 1.5× speed and fullscreen orientation passed. The whole test did NOT pass: the lifecycle/background stage and cleanup failed, with ActivityScenario reporting PAUSED instead of the requested state. Background pause/return and full lifecycle validation remain unresolved |
+| Visual inspection | Native frame/fullscreen PNGs were produced and pulled, but the workspace transport closed before they could be viewed. Final visual approval is incomplete |
+| Execution environment | Workspace became offline after the final playback run; no subsequent lifecycle fix or physical-device test was performed |
 | Google sign-in | Not device-tested: Android OAuth package/signing registration and reachable production account API remain outstanding |
 | FCM/Telegram delivery | Not tested; no Firebase project is connected and no broadcast was sent |
-| Supabase migration | Applied `20261213165757_android_notifications`; all six new tables have RLS, no anon/authenticated SELECT, and service-role table access. All three privileged RPCs deny anon/authenticated execution. Existing owner/history counts remained 19/113 |
+| Supabase migration | Applied `20261213165757_android_notifications`; all six new tables have RLS, no anon/authenticated SELECT, and service-role table access. All three privileged RPCs deny anon/authenticated execution. At migration verification, existing owner/history counts remained 19/113 |
 | Production firewall | Unchanged. The earlier proposed browser-check exception was rejected by automatic approval review. The user requested direct Kotlin sources instead; no exception was authorized or applied |
 | Release identity | No owner release keystore supplied; this is a development APK |
 
 ## APK identity
 
-SHA-256: `1a42ebccf7e7b555e8711c0e06133c9f6a27dd5de63e3af34d9fe73c9526748a`.
+SHA-256: `aa9ea8358700b8f13ae7aaa04cfafb47b54e76e77b8a592e194dffce85f46857`.
 
 Development signing certificate SHA-1: `72:52:71:EF:B4:A5:5B:65:00:9E:D1:1D:AA:36:7F:3C:0D:E0:18:AC`.
 
@@ -36,16 +39,26 @@ This rebuilt development certificate differs from the earlier APK. An Android in
 - No Supabase service-role key, Redis token, Google client secret, FCM private key or Telegram bot token is in Android source/config. Personal-data operations derive ownership from a verified server session.
 - Google server verification checks signature, audience, issuer, expiry, verified email and a single-use nonce. Unit-test verification doubles do not replace a real Google device login.
 - Opaque mobile sessions are hashed in Redis, encrypted with Android Keystore locally, expire and are revoked on logout. Browser cookies are not mobile bearer sessions.
-- Backend authorization is attached only to the exact trusted origin/port and mobile path. Direct provider/media requests do not receive that bearer token. Provider redirects retain source policies; text payloads, concurrency, caches and local storage are bounded.
+- Backend authorization is attached only to the exact trusted origin/port and mobile path. Direct provider/media requests do not receive that bearer token. Provider redirects retain source policies; text payloads, concurrency, caches and local storage are bounded. Active media uses a separate client without the metadata request's 60-second total deadline or disk cache; read/connect timeouts and Media3 cancellation remain.
 - Source adapters parse public pages without executing provider JavaScript. BerkasDrive routes and episode associations are checked. Iframe-only providers require an explicit external-browser action.
 - Notification tables/RPCs deny public access; device account changes and incoming recipient IDs are checked. Telegram linking is random, short-lived, one-use and private-chat only. Broadcasts require existing administrator authorization.
 - Backup/transfer exclusions cover private local data. CI's optional outbound proxy/CA setup is confined to test tooling and is not included in production APK networking. No TLS validation, production firewall or backend authentication protection was disabled.
+
+## Emulator conditions and limits
+
+The initial API 29 software emulator showed System UI/Google Play Services ANRs and a failed HTTP CONNECT tunnel. A clean emulator used its own session's CI outbound proxy through an ADB reverse tunnel, with the CI public roots added only to that disposable device's trust store. TLS hostname/chain validation remained enabled; no proxy settings or test roots were bundled in the APK. Public anime tests did not start a local website/backend.
+
+For guest UI tests only, Google Play Services and Google Quick Search were disabled on the disposable QA emulator, and its test lockscreen was disabled after repeated platform ANRs. Restore those device settings before testing Google/FCM. This configuration does not validate Google sign-in, FCM, or an ordinary physical-device installation. Production security settings were unchanged.
+
+An earlier playback attempt passed initial frame/seek checks but timed out during quality switching while the emulator was unstable. The later strengthened test required a new rendered frame for the selected quality and reached fullscreen capture, then failed at lifecycle/background handling. Neither partial run is counted as a passing whole playback test.
+
+Saved series IDs, detail episode IDs and previous/next IDs retain the requested legacy provider alias; the repeated 19-test JVM suite includes these compatibility assertions.
 
 ## Remaining rollout work
 
 Register the Android package and stable signing identity in the owner's Google project. Provide a Firebase project/app and trusted-server FCM credentials, configure Telegram username and scheduler credentials, deploy and verify the account backend through an authorized production access policy, and test real sign-in, personal-library synchronization, notification permission/receipt, Telegram linking and queue retries. Public anime browsing does not require a Cloudflare exception; private account connectivity remains unresolved.
 
-Verify actual playback and lifecycle on a physical Android device before public release. Providers and codecs vary, so one successful episode does not guarantee all sources. Retain existing user/history data and the already-applied notification schema during any rollback.
+Resolve the failing lifecycle/background test, inspect the captured native UI, and verify playback/lifecycle on a physical Android device before public release. Providers and codecs vary, so one successful episode does not guarantee all sources. Retain existing user/history data and the already-applied notification schema during any rollback.
 
 ## Changed and added files
 
@@ -54,6 +67,7 @@ Verify actual playback and lifecycle on a physical Android device before public 
 - `android/README.md`
 - `android/app/build.gradle.kts`
 - `android/app/proguard-rules.pro`
+- `android/app/src/androidTest/java/com/aznime/app/NativeConnectionTest.kt`
 - `android/app/src/androidTest/java/com/aznime/app/NativePlaybackTest.kt`
 - `android/app/src/androidTest/java/com/aznime/app/OnboardingTest.kt`
 - `android/app/src/main/AndroidManifest.xml`

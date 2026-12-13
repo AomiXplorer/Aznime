@@ -28,7 +28,7 @@ For FCM, connect the owner's Firebase project, register this Android package, an
 
 First launch: brand splash → persistent Accept/Decline disclaimer → four mascot slides with Next/Skip → Google sign-in or guest browsing. Original mascot assets were copied from `AomiXplorer/Scraper/public/mascot/aomi-complete.webp` and `aomi-white.webp`.
 
-The app provides home feeds, search with debounce/cancellation, provider-supplied genre/type filters, status/popularity filters, paginated catalog and episodes, detail/synopsis/recommendations, schedule, favorites, local/account history, notification preferences, received-message inbox and Telegram linking. Guest episode limits are enforced by the backend. Image failures display the actual title rather than a fabricated image.
+The app provides home feeds, search with debounce/cancellation, provider-supplied genre/type filters, status/popularity filters, paginated catalog and episodes, detail/synopsis/recommendations, schedule, favorites, local/account history, notification preferences, received-message inbox and Telegram linking. Guest mode exposes episodes 1–3. Later or unnumbered episodes validate the session through the trusted account backend before returning sources; extraction and media still use the provider directly. Image failures display the actual title rather than a fabricated image.
 
 Provider request limits, cancellation, bounded responses, caching and title deduplication live in `data/sources/`. Nimegami search uses its public sitemap instead of crawling restricted search-query routes. Static public React fragments are parsed without executing page JavaScript. BerkasDrive playback pages are resolved in Kotlin with provider referrers; no AzNime video relay is involved. Source denials are reported rather than bypassed.
 
@@ -38,6 +38,14 @@ History is bounded to 100 series, with position in seconds, and syncs using the 
 
 ## Validation
 
-Run backend tests/build from the repository root. Android JVM tests cover Retrofit contracts, pagination, escaped search, history units/ownership, deletion bodies, iframe classification and 401 handling. `OnboardingTest` is an instrumented test for a fresh QA install; build with `assembleQaAndroidTest` and run `connectedQaAndroidTest` on an available emulator/device with the local backend running. It uses actual app screens and does not inject fake API responses. Consult `../docs/android-validation.md` for what actually ran and what remains blocked.
+Run backend tests/build from the repository root. Android JVM tests cover Retrofit contracts, pagination, escaped search, history units/ownership, deletion bodies, iframe classification and 401 handling. Build `assembleQa` and `assembleQaAndroidTest`, install both QA APKs on a disposable device, then run the instrumented classes individually:
+
+```sh
+adb shell am instrument -w -e class com.aznime.app.OnboardingTest com.aznime.app.qa.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.aznime.app.NativeConnectionTest com.aznime.app.qa.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.aznime.app.NativePlaybackTest -e episodeId nimegami-ep-overlord-season-1-sub-indo-episode-1 com.aznime.app.qa.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Onboarding requires a fresh QA installation. The other classes use actual provider data/media; supply a currently available public episode 1–3 to playback. These guest tests do not need a local website server or fake API responses. Do not clear data from an existing personal installation to prepare QA. The whole playback test is currently failing at lifecycle/background handling; see `../docs/android-validation.md` for the exact passed assertions and remaining blockers.
 
 Live provider tests are opt-in: set `AZNIME_RUN_LIVE=1` and run `testDebugUnitTest --tests com.aznime.app.data.sources.NativeLiveTest`. They guard against requests to aznime.com and use real provider responses. CI may supply an outbound `HTTPS_PROXY` and `AZNIME_TEST_TRUSTSTORE`; these test environment settings are never included in the APK.
