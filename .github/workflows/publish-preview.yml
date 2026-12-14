@@ -1,0 +1,43 @@
+name: Publish verified Android 1.0.3 preview
+on:
+  push:
+    branches: [release/android-1.0.3-preview]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'AomiXplorer/Aznime'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: android-v1.0.3-preview
+      APK: AzNime-1.0.3-preview.apk
+    steps:
+      - name: Verify signed package and publish preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          for blob in d65626059ac9e3959d0f3a8a6c88d5bd8a5e6763 f0bb3088888a5105858748d2bf8f7e98d6fd7667 fbc37a963ef78d70f923bdc0e6da95c4411d1d5d 8e39fc46230336893cbcbe702d0daa962d158030 50546cf9158606ae4584c0bfe1effda83b3cbfb3 67031eb3714660dc05f6b749ca29bed7033b5005 6bf84f8d4e98e879d0e2ed9cfae2224aad1b8ab5 3b1d82edd517f0b62978e83f0a208af3c7b6e8ae 902758579ca58bce75b00e00f7a3f9201f8017aa 1d44d70250232ba1a6e130648e9cdc3a67d8fd57 30d9562b3a9b2a8d93c524a8b2d8a2d5163cc7ca 89fdb7011d719eaf20cdd3df67abdf0a598d1f84 84e4558446d89f013a384432cee743bd838b205b 6eb6481a619ec5a1ec8472f60d7df229d3e1385d b90797a5bfddfbbe22bc388845b36ea65db8b17a 5c537e5d453ecc824e98652daba36458235f92da d847b0f5b9ccfd187caa70038817ad3bf6aaea5c 59b43dfa76ecc4487efb1414bfbcee4764045b8d fc32f4aa5f0fb91e4f5e55159ba15d1c5a149821; do
+            gh api "repos/$GH_REPO/git/blobs/$blob" --jq .content | base64 -d >> "$APK"
+          done
+          echo "423ef26088790a194af74202b15ed2dbb0df17b14b1976c7cd1cdc81d2c75b79  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          sdk=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$sdk" verify --print-certs "$APK" > certificate.txt
+          grep -Fi 'certificate SHA-256 digest: 71353a23c5d469c187fbd125b5ef0d3b23cd8a96536881f506a2f57bb51fcafc' certificate.txt
+          cat > notes.md <<'NOTES'
+          **AzNime Android 1.0.3** · Bisa dipasang di atas 1.0.2 dengan sertifikat rilis yang sama. Pengguna 1.0.1 dengan sertifikat berbeda perlu memastikan riwayat tersinkron sebelum mengganti aplikasi.
+          
+          - Banner Webtoon, cache gambar, beranda bertahap, dan animasi 3D saat onboarding.
+          - Tombol episode sebelumnya dan berikutnya, rotasi fullscreen, serta perbaikan buffer BerkasDrive.
+          - Aktifkan notifikasi di profil untuk menerima pengumuman dan info pembaruan APK. Buka kotak masuk untuk sinkronisasi langsung. Sinkronisasi latar belakang mengikuti jadwal Android.
+          - Mulai versi ini, rilis stabil yang lebih baru mewajibkan pembaruan lewat tombol unduhan APK. Prarilis tidak memicu pembaruan wajib.
+          
+          Uji perangkat untuk rotasi, playback dan notifikasi masih diperlukan. Push instan FCM belum aktif.
+          NOTES
+          gh release create "$TAG" "$APK" SHA256SUMS --target 5f2b8020e733a70ad047e7bc7b011577f61c610f --title 'AzNime Android 1.0.3 Preview' --prerelease --latest=false --notes-file notes.md
+          gh release view "$TAG" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[]|{name,size,digest}]}'
+          gh release download "$TAG" --pattern "$APK" --dir check
+          (cd check && sha256sum -c ../SHA256SUMS)
