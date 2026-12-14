@@ -45,16 +45,20 @@ fun NativePlayer(
     var selected by
         remember(e.id) { mutableIntStateOf(e.servers.indexOfFirst { it.native }.coerceAtLeast(0)) }
     val source = e.servers.getOrNull(selected)
-    var failed by remember(e.id) { mutableStateOf<String?>(null) }
-    var loading by remember(e.id) { mutableStateOf(true) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
-    var ready by remember(e.id) { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
     var heights by remember { mutableStateOf<List<Int>>(emptyList()) }
     var resume by remember(e.id) { mutableStateOf<Pair<Long, Boolean>?>(null) }
+    /* One player for the whole screen: moving to the next episode replaces the
+       media item instead of building a new player and surface, which is what
+       made episode switching feel like a reload. */
     val sourceFactory =
-        remember(e.id) { OkHttpDataSource.Factory(vm.repo.mediaHttp).setUserAgent("AzNime-Android") }
+        remember { OkHttpDataSource.Factory(vm.repo.mediaHttp).setUserAgent("AzNime-Android") }
     val player =
-        remember(e.id) {
+        remember {
             ExoPlayer.Builder(activity.applicationContext)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(sourceFactory))
                 .setLoadControl(
@@ -65,10 +69,13 @@ fun NativePlayer(
                 )
                 .build()
         }
+    /* The listener and the lifecycle observer outlive a single episode, so they
+       read the current one through a holder instead of capturing a stale value. */
+    val current = rememberUpdatedState(e)
     fun save() {
         if (ready) {
             val time = player.currentPosition / 1000
-            app.scope.launch { vm.repo.record(e, time) }
+            app.scope.launch { vm.repo.record(current.value, time) }
         }
     }
     DisposableEffect(player, owner) {
@@ -131,7 +138,7 @@ fun NativePlayer(
             insets.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    LaunchedEffect(source?.url, player) {
+    LaunchedEffect(source?.url, retry, player) {
         failed = null
         ready = false
         if (source?.native == true && source.url != null) {
@@ -152,10 +159,10 @@ fun NativePlayer(
             if (source?.url != null) vm.repo.record(e, vm.store.position(e.id))
         }
     }
-    LaunchedEffect(player) {
+    LaunchedEffect(player, e.id) {
         while (true) {
             delay(10000)
-            if (ready) vm.repo.record(e, player.currentPosition / 1000)
+            if (ready) vm.repo.record(current.value, player.currentPosition / 1000)
         }
     }
     Column(Modifier.fillMaxSize().background(Canvas)) {
@@ -203,8 +210,10 @@ fun NativePlayer(
                             onClick = {
                                 failed = null
                                 loading = true
-                                player.prepare()
-                                player.play()
+                                retry++
+                                /* A refused stream is usually an expired media URL,
+                                   so the cached episode is dropped and refetched. */
+                                vm.watch(e.id, true)
                             }
                         ) {
                             Text("Coba lagi")

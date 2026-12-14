@@ -113,13 +113,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-    fun watch(id: String) {
+    /* Episodes are cached briefly and their neighbours are fetched in the
+       background, so tapping next/previous starts from memory instead of a
+       provider round trip. The window stays short because media URLs expire. */
+    private val prefetching = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    private fun prefetchEpisode(id: String) {
+        if (!prefetching.add(id)) return
+        viewModelScope.launch {
+            try {
+                repo.cached("episode:$id", EPISODE_TTL) { repo.anime.episode(id) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                /* A neighbour that cannot be prefetched is simply loaded on demand. */
+            } finally {
+                prefetching.remove(id)
+            }
+        }
+    }
+
+    fun watch(id: String, force: Boolean = false) {
         watchJob?.cancel()
+        if (force) repo.invalidate("episode:$id")
         watch.value = Loadable(loading = true)
         watchJob = viewModelScope.launch { load(watch) {
             require(store.settings.value.adult || !ContentPolicy.adult(id)) { "Konten dewasa disembunyikan di Pengaturan." }
-            repo.anime.episode(id).also { require(store.settings.value.adult || !ContentPolicy.adult(it.seriesId.orEmpty(), it.seriesTitle)) { "Konten dewasa disembunyikan di Pengaturan." } }
+            repo.cached("episode:$id", EPISODE_TTL) { repo.anime.episode(id) }.also {
+                require(store.settings.value.adult || !ContentPolicy.adult(it.seriesId.orEmpty(), it.seriesTitle)) { "Konten dewasa disembunyikan di Pengaturan." }
+                it.prev?.id?.takeIf { previous -> previous != id }?.let(::prefetchEpisode)
+                it.next?.id?.takeIf { following -> following != id }?.let(::prefetchEpisode)
+            }
         } }
+    }
+
+    companion object {
+        /** Media URLs are short lived; keep a warm neighbour only for this long. */
+        private const val EPISODE_TTL = 120_000L
     }
 
     fun loadFilters() =

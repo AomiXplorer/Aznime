@@ -22,7 +22,13 @@ class PublicNetwork(posterCache: Cache) {
     // Keep the socket idle timeout, but do not expire a healthy media transfer.
     private val streaming = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
     private val posters = client.newBuilder().cache(posterCache).build()
+    private val posterDir = java.io.File(posterCache.directory, "posters-v1").apply { mkdirs() }
+    private val relayOnly = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val posterHeaders = mapOf("Cache-Control" to "private, max-age=${POSTER_TTL / 1000}", "X-Content-Type-Options" to "nosniff")
     companion object {
+        private const val POSTER_TTL = 7L * 24 * 60 * 60 * 1000
+        private const val MAX_POSTER = 4 * 1024 * 1024
+        private const val RELAY_ONLY_WINDOW = 30L * 60 * 1000
         @Volatile private var disk: Cache? = null
         @Synchronized fun posterCache(dir: java.io.File): Cache =
             disk ?: Cache(java.io.File(dir, "public-posters-v1"), 48L * 1024 * 1024).also { disk = it }
@@ -90,12 +96,21 @@ class PublicNetwork(posterCache: Cache) {
     private fun poster(value: String, headers: Map<String, String>): Response {
         val target = url(value)
         if (!MediaPolicy.canRelayPoster(target)) return fetch(value, headers = headers, image = true)
+        /* Some poster hosts refuse this app's direct request every time. Remember
+           that for a while so the second poster from the same host does not pay
+           for another doomed round trip before the relay. */
+        if ((relayOnly[target.host] ?: 0L) > System.currentTimeMillis()) return relay(target)
         val direct = try { fetch(value, headers = headers, image = true) }
             catch (_: java.io.IOException) { null }
         if (direct != null) {
             if (direct.isSuccessful && direct.header("Content-Type").orEmpty().startsWith("image/")) return direct
             direct.close()
         }
+        relayOnly[target.host] = System.currentTimeMillis() + RELAY_ONLY_WINDOW
+        return relay(target)
+    }
+
+    private fun relay(target: HttpUrl): Response {
         // Fixed public image route only. No cookies, API token, user headers or redirect following.
         val relay = HttpUrl.Builder().scheme("https").host("aznime.com")
             .encodedPath("/api/mobile/v1/image")
@@ -105,9 +120,50 @@ class PublicNetwork(posterCache: Cache) {
         response.close()
         throw java.io.IOException("Sampul tidak tersedia")
     }
+
+    /* Posters are public images shown in lists. Keeping the bytes on disk makes
+       scrolling back through a catalogue instant, and lets the WebView reuse its
+       own copy instead of re-downloading every thumbnail it sees again. */
+    private fun posterFile(target: HttpUrl): java.io.File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(target.toString().toByteArray())
+        val name = digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return java.io.File(java.io.File(posterDir, name.substring(0, 2)).apply { mkdirs() }, name)
+    }
+
+    private fun cachedPoster(target: HttpUrl): WebResourceResponse? {
+        val file = posterFile(target)
+        if (!file.isFile || System.currentTimeMillis() - file.lastModified() > POSTER_TTL) return null
+        val type = java.io.File(file.parentFile, file.name + ".type")
+        val mime = runCatching { type.readText() }.getOrDefault("image/jpeg")
+        return WebResourceResponse(mime, null, 200, "OK", posterHeaders, file.inputStream())
+    }
+
+    private fun imageResponse(target: HttpUrl, value: String, headers: Map<String, String>): WebResourceResponse {
+        val response = poster(value, headers)
+        val mime = response.header("Content-Type").orEmpty().substringBefore(';').ifBlank { "application/octet-stream" }
+        val body = response.body
+        if (!response.isSuccessful || !mime.startsWith("image/") || body == null || body.contentLength() > MAX_POSTER) {
+            response.close()
+            return WebResourceResponse("text/plain", "UTF-8", 502, "Unavailable",
+                mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"), ByteArrayInputStream(ByteArray(0)))
+        }
+        val bytes = body.bytes()
+        response.close()
+        if (bytes.isEmpty() || bytes.size > MAX_POSTER) return WebResourceResponse("text/plain", "UTF-8", 502, "Unavailable",
+            mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"), ByteArrayInputStream(ByteArray(0)))
+        runCatching {
+            val file = posterFile(target)
+            file.writeBytes(bytes)
+            java.io.File(file.parentFile, file.name + ".type").writeText(mime)
+        }
+        return WebResourceResponse(mime, null, 200, "OK", posterHeaders, ByteArrayInputStream(bytes))
+    }
     fun resource(value: String, method: String, headers: Map<String, String>, metadata: Boolean, follow: Boolean = true, image: Boolean = false): WebResourceResponse {
-        val r = if (image && !metadata && method == "GET") poster(value, headers)
-            else fetch(value, method, headers, follow = follow, media = !metadata && !image, image = image)
+        if (image && !metadata && method == "GET") {
+            val target = runCatching { url(value) }.getOrNull()
+            if (target != null) return cachedPoster(target) ?: imageResponse(target, value, headers)
+        }
+        val r = fetch(value, method, headers, follow = follow, media = !metadata && !image, image = image)
         val mime = r.header("Content-Type").orEmpty().substringBefore(';').ifBlank { "application/octet-stream" }
         val safeHeaders = mutableMapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff", "Content-Security-Policy" to "sandbox; default-src 'none'")
         if (image && r.isSuccessful && mime.startsWith("image/") && !r.cacheControl.noStore && !r.cacheControl.noCache) {

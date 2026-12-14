@@ -85,10 +85,10 @@ class Repository(cacheDir: File, val store: LocalStore) {
     private val cache = ConcurrentHashMap<String, Pair<Long, Any>>()
 
     @Suppress("UNCHECKED_CAST")
-    suspend fun <T : Any> cached(key: String, fetch: suspend () -> T): T =
+    suspend fun <T : Any> cached(key: String, ttl: Long = 180000, fetch: suspend () -> T): T =
         locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
             cache[key]
-                ?.takeIf { System.currentTimeMillis() - it.first < 180000 }
+                ?.takeIf { System.currentTimeMillis() - it.first < ttl }
                 ?.let {
                     return@withLock it.second as T
                 }

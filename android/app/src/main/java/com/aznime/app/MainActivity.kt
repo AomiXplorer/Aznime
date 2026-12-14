@@ -130,11 +130,17 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
                     val state by vm.watch.collectAsStateWithLifecycle()
                     LaunchedEffect(id) { vm.watch(id) }
                     BackHandler { if (fullscreen) fullscreen = false else player = null }
+                    /* The last episode stays on screen while the next one resolves.
+                       The player is never torn down between episodes, so switching
+                       only swaps the media item. */
+                    var shown by remember { mutableStateOf<com.aznime.app.data.WatchEpisode?>(null) }
+                    LaunchedEffect(state.data) { state.data?.let { shown = it } }
+                    val episode = state.data ?: shown
                     Box(Modifier.fillMaxSize().background(Canvas)) {
                         when {
-                            state.loading -> LoadingPane()
-                            state.error != null -> ErrorPane(state.error!!, { vm.watch(id) })
-                            state.data != null -> NativePlayer(state.data!!, vm, fullscreen, { fullscreen = it }, { player = it }) { fullscreen = false; player = null }
+                            episode != null -> NativePlayer(episode, vm, fullscreen, { fullscreen = it }, { player = it }) { fullscreen = false; player = null }
+                            state.error != null -> ErrorPane(state.error!!, { vm.watch(id, true) })
+                            else -> LoadingPane()
                         }
                     }
                 }

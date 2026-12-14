@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronLeft, ChevronRight, ListOrdered } from 'lucide-react';
-import { cleanChapterSlug, manhwaChapterHref, getManhwaChapter, seriesSlugFromChapter } from '@/lib/mangasusuku';
+import { cleanChapterSlug, manhwaChapterHref, manhwaPageSrc, getManhwaChapter, seriesSlugFromChapter } from '@/lib/mangasusuku';
 import { RevealImage } from '@/components/media/RevealImage';
 
 interface ManhwaChapterProps {
@@ -85,10 +85,10 @@ export default async function ManhwaChapterPage({ params }: ManhwaChapterProps) 
       </div>
 
       <div className="flex flex-col items-center gap-1.5 bg-surface/40">
-        {view.images.map((_url, index) => (
+        {view.images.map((url, index) => (
           <RevealImage
             key={`${chapterSlug}-${index}`}
-            src={`/api/manhwa-page?s=${encodeURIComponent(chapterSlug)}&i=${index}&w=900`}
+            src={manhwaPageSrc(chapterSlug, index, url)}
             alt={`Halaman ${index + 1} ${seriesTitle} ${view.label}`}
             fill={false}
             priority={index < 2}

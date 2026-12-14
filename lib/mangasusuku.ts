@@ -224,6 +224,23 @@ export function manhwaHref(slug: string): string {
   return `/manhwa18/${encodeURIComponent(slug)}`;
 }
 
+/**
+ * Alamat satu halaman chapter untuk pembaca /manhwa18.
+ *
+ * Situs web mengambilnya lewat rute /api/manhwa-page yang menyamarkan alamat CDN
+ * dan mengecilkan gambarnya. Aplikasi Android tidak punya rute server itu, jadi
+ * di dalam APK alamat aslinya dipakai langsung lewat proksi gambar lokal.
+ */
+declare const __AZNIME_NATIVE__: boolean | undefined;
+
+export function manhwaPageSrc(chapterSlug: string, index: number, url?: string | null): string {
+  const native = typeof __AZNIME_NATIVE__ !== 'undefined' && __AZNIME_NATIVE__;
+  if (native && url) {
+    return `/api/img?u=${encodeURIComponent(url)}&referer=${encodeURIComponent('https://mangasusuku.com/')}`;
+  }
+  return `/api/manhwa-page?s=${encodeURIComponent(chapterSlug)}&i=${index}&w=900`;
+}
+
 export function manhwaChapterHref(seriesSlug: string, chapterSlug: string): string {
   return `/manhwa18/${encodeURIComponent(seriesSlug)}/${encodeURIComponent(cleanChapterSlug(chapterSlug))}`;
 }

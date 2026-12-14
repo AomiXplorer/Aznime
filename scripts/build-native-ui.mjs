@@ -126,7 +126,16 @@ function plugin(worker) {
         }
         if (functions.length) source = `import {callSourceWorker as __callSourceWorker} from ${JSON.stringify(path.join(native, 'runtime/provider-client.ts'))};\n` + source;
       }
-      if (!worker && /\/(?:app|components)\//.test(file) && !/^\s*['"]use client['"]/m.test(source)) {
+      /* Server components are pre-rendered by calling them directly, so they must
+         never be components that use hooks. Two conditions decide that: the file
+         sits under app/ or components/ (tested relative to the repository root,
+         never against the absolute checkout path) and it neither declares
+         'use client' nor imports a hook. Without the hook check, a component that
+         replaces one of these modules at build time would be called as a plain
+         function and React would throw "Invalid hook call" (error #321). */
+      const relativeToRoot = path.relative(root, file).replaceAll(path.sep, '/');
+      const importsHooks = /import\s*(?:type\s*)?\{[^}]*\buse[A-Z]\w*/.test(source) || /\bReact\.use[A-Z]/.test(source);
+      if (!worker && /^(?:app|components)\//.test(relativeToRoot) && !importsHooks && !/^\s*['"]use client['"]/m.test(source)) {
         const names = [...source.matchAll(/^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Z]\w*)\s*\(/gm)].map((m) => m[1]);
         if (names.length) source += `\n;[${names.join(',')}].forEach(f=>Object.defineProperty(f,'__aznimeServerComponent',{value:true}));\n`;
       }
@@ -138,7 +147,7 @@ const options = {
   absWorkingDir: root, bundle: true, platform: 'browser', format: 'esm', splitting: true, target: 'chrome111', minify: true,
   sourcemap: false, legalComments: 'none', outdir: out, chunkNames: 'chunks/[name]-[hash]',
   inject: [path.join(native, 'runtime/polyfills.ts')],
-  define: { 'process.env.NODE_ENV': '"production"', '__NATIVE_UI_DEV__': String(dev) },
+  define: { 'process.env.NODE_ENV': '"production"', '__NATIVE_UI_DEV__': String(dev), '__AZNIME_NATIVE__': 'true' },
   tsconfig: path.join(root, 'tsconfig.json'), metafile: true,
 };
 const app = await build({ ...options, entryPoints: { app: path.join(native, 'main.tsx') }, plugins: [plugin(false)] });
@@ -167,7 +176,7 @@ try { fonts = await read(path.join(fontDir, 'fonts.css')); } catch {
 }
 await fs.cp(fontDir, path.join(out, 'fonts'), { recursive: true });
 await fs.cp(path.join(root, 'public'), path.join(out, 'public'), { recursive: true });
-await fs.writeFile(path.join(out, 'site.css'), fonts + '\n:root{--font-figtree:Figtree;--font-bricolage:"Bricolage Grotesque"}body{padding-bottom:56px}html:has(:fullscreen) body{padding-bottom:0}\n' + css.css + '\n' + styles.join('\n') + '\n@media(max-width: 900px){#main-content section[class*="group/row"]{content-visibility:auto;contain-intrinsic-block-size:auto 265px}header[class*="backdrop-blur"],header [class*="backdrop-blur"]{backdrop-filter:none;background-color:#0c0909}.animate-pulse{animation:none}}');
+await fs.writeFile(path.join(out, 'site.css'), fonts + '\n:root{--font-figtree:Figtree;--font-bricolage:"Bricolage Grotesque"}body{padding-bottom:56px}html:has(:fullscreen) body{padding-bottom:0}.native-progress{position:fixed;left:0;right:0;top:0;height:2px;z-index:60;background:#e11d48;transform-origin:0 50%;animation:native-progress 1s ease-in-out infinite}@keyframes native-progress{0%{transform:scaleX(.08);opacity:1}60%{transform:scaleX(.75);opacity:1}100%{transform:scaleX(1);opacity:.2}}@media (prefers-reduced-motion: reduce){.native-progress{animation:none;transform:scaleX(.35)}}\n' + css.css + '\n' + styles.join('\n') + '\n@media(max-width: 900px){#main-content section[class*="group/row"]{content-visibility:auto;contain-intrinsic-block-size:auto 265px}header[class*="backdrop-blur"],header [class*="backdrop-blur"]{backdrop-filter:none;background-color:#0c0909}.animate-pulse{animation:none}}');
 await fs.writeFile(path.join(out, 'build.json'), JSON.stringify({ development: dev, pages: pages.length }));
 await fs.writeFile(path.join(out, 'index.html'), `<!doctype html><html lang="id" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self';worker-src 'self' blob:;style-src 'self' 'unsafe-inline';img-src 'self' https: data: blob:;media-src 'self' https: blob:;frame-src https:;connect-src 'self' https:;object-src 'none';base-uri 'none'"><link rel="stylesheet" href="./site.css"><title>Aznime</title></head><body class="flex min-h-screen flex-col bg-canvas text-[#f4f4f5] selection:bg-accent-strong selection:text-white"><div id="app" class="contents"></div><script type="module" src="./app.js"></script></body></html>`);
 const js = (await walk(out)).filter((p) => p.endsWith('.js'));
