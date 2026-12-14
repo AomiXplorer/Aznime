@@ -1,5 +1,7 @@
 # Android 1.0.1 redesign and account rollout
 
+Current configuration update: [Google production rollout](android-google-rollout.md). The refreshed owner-provided Firebase file now includes matching Android/Web OAuth clients, and the mobile account backend is live from main. Earlier missing-OAuth/deployment notes below describe the previous file and are superseded by that rollout report.
+
 ## Implemented behavior
 
 The native app keeps AzNime's black/red identity, provider-backed catalog and bottom navigation. Home now has a full-width carousel using actual featured/latest anime imagery and titles. Profile opens a device settings screen with NSFW visibility, automatic history recording, reduced motion, Credit, privacy and release links. NSFW filters affect discover/catalog, recommendations, schedule, favorites and displayed history; explicit adult detail/watch routes are also blocked while hidden. Records are retained. These filters depend on labels supplied by providers, rather than guessing undisclosed ratings.
@@ -12,7 +14,7 @@ Poster subcomposition/crossfade was replaced by bounded Coil requests and normal
 
 The supplied public Android configuration matches package `com.aznime.app`, Firebase project `jawcy-75c8b`, sender `1074681829570`, app `1:1074681829570:android:be11637a5b050d0d08435b`. Public values are built into Android resources; no service-account private key was included. Project mismatch is rejected before push registration.
 
-The supplied JSON has **zero OAuth clients**. It does not configure Google Credential Manager on its own. In Firebase Console, open Authentication > Sign-in method and enable Google with a support email. In Project settings > General > the Android app, register the signing SHA-1/SHA-256 for the actual installed APK, then download updated google-services.json. Use the Web OAuth client (`client_type: 3`) as `MOBILE_GOOGLE_CLIENT_ID` on Vercel; leave the website's existing `GOOGLE_CLIENT_ID` unchanged. The Android OAuth client must match the package and signing certificate in the same Google project. The QA package has a suffix and requires separate registration for real account tests.
+The initial supplied JSON had **zero OAuth clients**. A refreshed file supplied on 2026-12-14 now includes the matching Android signing certificate and Web client. The Web audience is configured on Vercel and verified through the production account API. The general setup procedure is retained here for future signing identities. In Firebase Console, open Authentication > Sign-in method and enable Google with a support email. In Project settings > General > the Android app, register the signing SHA-1/SHA-256 for the actual installed APK, then download updated google-services.json. Use the Web OAuth client (`client_type: 3`) as `MOBILE_GOOGLE_CLIENT_ID` on Vercel; leave the website's existing `GOOGLE_CLIENT_ID` unchanged. The Android OAuth client must match the package and signing certificate in the same Google project. The QA package has a suffix and requires separate registration for real account tests.
 
 Current preview development certificate SHA-1: `9D:95:75:95:25:09:CD:02:50:FF:CC:2C:B6:2B:19:A8:D6:2B:59:22`.
 SHA-256: `54:DB:30:74:64:4C:0F:DC:C2:A4:B4:F9:67:BE:BC:1A:BD:64:88:91:39:F0:CD:DE:0E:CB:D8:DB:23:0C:64:49`.
@@ -29,7 +31,7 @@ The owner explicitly approved skipping Browser Integrity Check/Security Level fo
 
 The action skips only products `bic` and `securityLevel`. It does not skip managed WAF phases, custom rules, rate limiting, DDoS or application authorization. The expression matches aznime.com and only the explicitly listed config/auth/me/history/favorites/notification paths. Public anime paths and job endpoints are excluded.
 
-HTTP verification after the change: `/api/mobile/v1/config` and `/me` returned origin HTML 404 with no `cf-mitigated` header; `/api/mobile/v1/health` remained 403 with `cf-mitigated: challenge`. Account code is still on draft PR #22 and is not live on main. Therefore these observations prove only the scoped edge access change, not working login.
+HTTP verification after the change: `/api/mobile/v1/config` and `/me` returned origin HTML 404 with no `cf-mitigated` header; `/api/mobile/v1/health` remained 403 with `cf-mitigated: challenge`. At that initial check, account code was not deployed. It is now live from main commit fe5347882468844461a8065a3603655c4adcf5e3; see the rollout report for 200/401 production checks. A successful real Google user sign-in still needs device verification.
 
 Rollback: remove only rule `5a97857bcfe546cebc6713e9de8c0b4b` (or disable that rule); keep other existing rules and all stored user data.
 
