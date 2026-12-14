@@ -104,7 +104,10 @@ data class FirebaseConfig(
     val senderId: String = "",
 )
 
+data class AppMaintenance(val enabled: Boolean = false, val message: String = "")
+
 data class AppConfig(
+    val maintenance: AppMaintenance? = null,
     val apiVersion: Int = 1,
     val googleClientId: String? = null,
     val firebase: FirebaseConfig? = null,

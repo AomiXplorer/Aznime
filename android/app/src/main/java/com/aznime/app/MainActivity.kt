@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,11 +66,45 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
     var fullscreen by remember { mutableStateOf(false) }
     var extras by remember { mutableStateOf(false) }
     var inbox by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.ready, settings.token) {
+        if (settings.ready && settings.token == null) {
+            player = null
+            returnPath = null
+            fullscreen = false
+            extras = false
+            inbox = false
+            consumePath()
+        }
+    }
+    var maintenance by remember { mutableStateOf<com.aznime.app.data.AppMaintenance?>(null) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                try {
+                    vm.repo.api.config().maintenance?.let { maintenance = it }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { /* Retain the last confirmed state until the next check. */ }
+                delay(if (maintenance?.enabled == true) 30_000L else 120_000L)
+            }
+        }
+    }
     LaunchedEffect(Unit) { delay(650); splash = false }
     if (settings.accepted && settings.onboarded) AppUpdatePrompt(vm.repo.http)
     Box(Modifier.fillMaxSize().background(Canvas)) {
         when {
             splash || !settings.ready -> SplashScreen()
+            maintenance?.enabled == true -> Box(
+                Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Brand()
+                    Text("Pemeliharaan aplikasi", style = MaterialTheme.typography.titleLarge)
+                    Text(maintenance?.message.orEmpty(), color = Muted)
+                    Text("Status diperiksa kembali setiap 30 detik.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             !settings.accepted -> Box(Modifier.safeDrawingPadding()) { Disclaimer { vm.accept() } }
             !settings.onboarded -> Box(Modifier.safeDrawingPadding()) { Onboarding(settings.reduceMotion) { vm.onboardingDone() } }
             settings.token == null -> Box(Modifier.safeDrawingPadding()) { LoginScreen(vm) }

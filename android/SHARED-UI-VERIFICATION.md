@@ -40,3 +40,11 @@ The production backend at ca3aed38 allows larger authenticated legacy sync reque
 - Backend test suite: 166 passed. Production inbox without credentials returned 401. The public config endpoint returned 200 with pushConfigured false.
 - Mobile Chromium 390px: four real Webtoon features, decoded first poster, loaded home and Yasei episode 1 with player navigation, settings and credits. No horizontal overflow on these routes. The developer harness uses unauthenticated state.
 - Yasei episode 1: sequential BerkasDrive range reads at offsets 0, 4194304 and 8388608 returned matching 206 responses of 4194304 bytes each on 360p and 720p. Device playback, rotation, animation frame rate, update installation, and notification delivery still need Android verification.
+
+## Android 1.0.4
+
+- Logout clears session, disclaimers, onboarding completion and explicit content visibility in one DataStore edit. The unit test confirms owner-scoped history survives. A new account must opt in again.
+- Android Chromium harness at 390px found four featured links in each requested catalogue, each pointing into the corresponding section, with the age gate mounted and no horizontal overflow. Remote cover requests can still be denied by the source. The fallback only permits images from known provider hosts and follows no redirects from the mobile relay.
+- In the private Telegram admin chat use /appmaintenance, /appmaintenance on <message> or /appmaintenance off. The Android app reads the maintenance flag on resume, every two minutes while open, and every 30 seconds while blocked. This is a client maintenance screen for 1.0.4 onward. It does not disable older apps or the website.
+- Use /appnotify announce <message> for an opt-in APK announcement. Instant delivery needs a configured Firebase server credential. No live user announcement or maintenance activation was performed.
+- The production webhook authenticated a signed empty update (200) and rejected an incorrect secret (401). Telegram's pending update count fell from three to zero. Confirmation of the owner receiving the new menu in Telegram is still pending.

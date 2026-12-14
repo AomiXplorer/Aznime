@@ -1,3 +1,4 @@
+import { appMaintenanceCommand } from './maintenance';
 import { createHash } from "node:crypto";
 import {
   consumeTelegramLink,
@@ -45,6 +46,10 @@ export async function mobileTelegramCommand(
         .filter(([k]) => k !== 'followed_anime_ids')
         .map(([k, v]) => `${k}: ${v ? 'aktif' : 'mati'}`),
     ].join('\n');
+  }
+  if (cmd === '/appmaintenance') {
+    if (!admin || !privateChat) return 'Gunakan chat pribadi admin.';
+    return appMaintenanceCommand(args);
   }
   if (cmd === '/appnotify') {
     if (!admin || !privateChat) return 'Gunakan chat pribadi admin.';

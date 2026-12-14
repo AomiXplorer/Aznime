@@ -28,6 +28,16 @@ class ApiContractTest {
                 .create(AccountApi::class.java)
     }
 
+    @Test fun appMaintenanceUsesMobileConfigAndAcceptsOlderServers() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"maintenance":{"enabled":true,"message":"Pembaruan"}}"""))
+        val state = api.config().maintenance
+        assertEquals("/api/mobile/v1/config", server.takeRequest().path)
+        assertEquals(true, state?.enabled)
+        assertEquals("Pembaruan", state?.message)
+        server.enqueue(MockResponse().setBody("{}"))
+        assertNull(api.config().maintenance)
+    }
+
     @After
     fun close() {
         server.shutdown()

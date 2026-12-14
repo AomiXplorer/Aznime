@@ -161,6 +161,10 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
         val method = data["method"]?.asString ?: "GET"
         val permitted = when (route) { "me" -> setOf("GET"); "auth/logout", "history/sync" -> setOf("POST"); else -> setOf("GET", "POST", "DELETE") }
         require(method in permitted)
+        if (route == "auth/logout") {
+            vm.repo.logout()
+            return mapOf("status" to 200, "body" to "{\"ok\":true}")
+        }
         if (route == "history" && method == "GET") return mapOf("status" to 200, "body" to gson.toJson(mapOf("items" to vm.repo.history())))
         val base = BuildConfig.API_BASE_URL.trimEnd('/') + "/api/mobile/v1/" + route
         val query = path.getQueryParameter("animeId")?.takeIf { it.isNotBlank() && it.length <= 200 }

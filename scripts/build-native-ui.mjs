@@ -101,6 +101,7 @@ function plugin(worker) {
       if (relative === 'lib/preferences.ts' && !runtimeImporter) return { path: path.join(native, 'runtime/preferences.ts') };
       if (!worker && relative === 'components/media/RevealImage.tsx' && !runtimeImporter) return { path: path.join(native, 'runtime/image.tsx') };
       if (!worker && relative === 'components/comics/ComicGrid.tsx' && !runtimeImporter) return { path: path.join(native, 'runtime/comic-grid.tsx') };
+      if (!worker && relative === 'components/NekopoiGrid.tsx' && !runtimeImporter) return { path: path.join(native, 'runtime/episode-grid.tsx') };
       if (!worker && relative === 'components/VideoPlayer.tsx' && !runtimeImporter) return { path: path.join(native, 'runtime/video.tsx') };
       if (relative === 'lib/auth/history.ts') return { path: path.join(generated, 'history-policy.ts') };
       if (fileAliases.has(relative)) return { path: path.join(native, 'runtime', fileAliases.get(relative)) };

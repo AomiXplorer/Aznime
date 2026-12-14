@@ -87,8 +87,27 @@ class PublicNetwork(posterCache: Cache) {
         }
         error("Terlalu banyak pengalihan sumber.")
     }
+    private fun poster(value: String, headers: Map<String, String>): Response {
+        val target = url(value)
+        if (!MediaPolicy.canRelayPoster(target)) return fetch(value, headers = headers, image = true)
+        val direct = try { fetch(value, headers = headers, image = true) }
+            catch (_: java.io.IOException) { null }
+        if (direct != null) {
+            if (direct.isSuccessful && direct.header("Content-Type").orEmpty().startsWith("image/")) return direct
+            direct.close()
+        }
+        // Fixed public image route only. No cookies, API token, user headers or redirect following.
+        val relay = HttpUrl.Builder().scheme("https").host("aznime.com")
+            .encodedPath("/api/mobile/v1/image")
+            .addQueryParameter("u", target.toString()).addQueryParameter("w", "320").build()
+        val response = posters.newCall(Request.Builder().url(relay).header("Accept", "image/*").build()).execute()
+        if (response.isSuccessful && response.header("Content-Type").orEmpty().startsWith("image/")) return response
+        response.close()
+        throw java.io.IOException("Sampul tidak tersedia")
+    }
     fun resource(value: String, method: String, headers: Map<String, String>, metadata: Boolean, follow: Boolean = true, image: Boolean = false): WebResourceResponse {
-        val r = fetch(value, method, headers, follow = follow, media = !metadata && !image, image = image)
+        val r = if (image && !metadata && method == "GET") poster(value, headers)
+            else fetch(value, method, headers, follow = follow, media = !metadata && !image, image = image)
         val mime = r.header("Content-Type").orEmpty().substringBefore(';').ifBlank { "application/octet-stream" }
         val safeHeaders = mutableMapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff", "Content-Security-Policy" to "sandbox; default-src 'none'")
         if (image && r.isSuccessful && mime.startsWith("image/") && !r.cacheControl.noStore && !r.cacheControl.noCache) {

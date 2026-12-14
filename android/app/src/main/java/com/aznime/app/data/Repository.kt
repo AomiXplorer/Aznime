@@ -159,7 +159,8 @@ class Repository(cacheDir: File, val store: LocalStore) {
                 api.logout()
             }
         } finally {
-            store.logout()
+            cache.clear()
+            withContext(kotlinx.coroutines.NonCancellable) { store.logout() }
         }
     }
 }

@@ -29,6 +29,17 @@ data class LocalSettings(
     val reduceMotion: Boolean = false,
 )
 
+internal fun MutablePreferences.clearLoginFlow() {
+    remove(booleanPreferencesKey("accepted"))
+    remove(booleanPreferencesKey("onboarded"))
+    remove(booleanPreferencesKey("adult"))
+    remove(stringPreferencesKey("session"))
+    remove(longPreferencesKey("expiresAt"))
+    remove(stringPreferencesKey("user"))
+    remove(stringPreferencesKey("push"))
+    this[booleanPreferencesKey("guest")] = false
+}
+
 class LocalStore(context: Context, scope: CoroutineScope) {
     private val data = context.applicationContext.store
     private val gson = Gson()
@@ -100,13 +111,7 @@ class LocalStore(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun logout() {
-        data.edit {
-            it.remove(stringPreferencesKey("session"))
-            it.remove(longPreferencesKey("expiresAt"))
-            it.remove(stringPreferencesKey("user"))
-            it[stringPreferencesKey("push")] = gson.toJson(PushPreferences())
-            it[booleanPreferencesKey("guest")] = false
-        }
+        data.edit { it.clearLoginFlow() }
     }
 
     suspend fun push(p: PushPreferences) {

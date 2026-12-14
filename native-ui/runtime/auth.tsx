@@ -22,5 +22,5 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch { setError(true); }
   }
   useEffect(() => { void refresh().catch(() => setLoading(false)); }, []);
-  return <Context.Provider value={{ user, stats, loading, refresh, openAuth: () => { void native('reauth'); }, closeAuth: () => {}, logout: async () => { await native('logout'); setUser(null); } }}>{error && <div role="alert" className="border-b border-line bg-surface px-4 py-3 text-[13px] text-zinc-300">Akun belum bisa diperiksa. <button className="underline underline-offset-4" onClick={()=>{void refresh();}}>Coba lagi</button></div>}{children}</Context.Provider>;
+  return <Context.Provider value={{ user, stats, loading, refresh, openAuth: () => { void native('reauth'); }, closeAuth: () => {}, logout: async () => { try { localStorage.removeItem('aznime:age-verified'); } catch {} await native('logout'); setUser(null); } }}>{error && <div role="alert" className="border-b border-line bg-surface px-4 py-3 text-[13px] text-zinc-300">Akun belum bisa diperiksa. <button className="underline underline-offset-4" onClick={()=>{void refresh();}}>Coba lagi</button></div>}{children}</Context.Provider>;
 }

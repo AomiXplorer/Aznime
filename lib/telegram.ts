@@ -378,7 +378,7 @@ async function handleMessage(message: TelegramMessage, siteOrigin: string): Prom
   const userId = message.from?.id;
 
   const mobileText=(message.text||'').trim();
-  if(userId && (/^\/(?:notifikasi|appnotify)(?:@\w+)?(?:\s|$)/.test(mobileText)||/^\/start(?:@\w+)?\s+link_/.test(mobileText))){
+  if(userId && (/^\/(?:notifikasi|appnotify|appmaintenance)(?:@\w+)?(?:\s|$)/.test(mobileText)||/^\/start(?:@\w+)?\s+link_/.test(mobileText))){
     const reply=await mobileTelegramCommand(mobileText,userId,message.chat.type==='private'&&chatId===userId,isAuthorizedTelegramAdmin(userId,chatId),message.message_id);
     if(reply)await sendMessage(chatId,escapeHtml(reply));return;
   }
@@ -400,19 +400,24 @@ async function handleMessage(message: TelegramMessage, siteOrigin: string): Prom
     await sendMessage(
       chatId,
       [
-        '<b>Panel Kendali Maintenance Aznime</b>',
+        '<b>Panel AzNime · Android</b>',
+        '• <code>/appmaintenance</code> — Status APK',
+        '• <code>/appmaintenance on Pesan</code> — Hentikan akses APK sementara',
+        '• <code>/appmaintenance off</code> — Buka kembali APK',
+        '• <code>/appnotify announce Pesan</code> — Kirim ke pengguna APK',
+        '• <code>/appnotify update Pesan</code> — Info pembaruan APK',
+        '• <code>/appnotify enabled on</code> atau <code>off</code> — Pengiriman',
+        '• <code>/appnotify</code> — Status notifikasi',
+        '',
+        '<b>Website AzNime</b>',
         '',
         '<b>Perintah tersedia:</b>',
-        '• <code>/status</code> — Status maintenance & diagnostik server',
-        '• <code>/maintenance</code> — Status & tombol cepat',
-        '• <code>/maintenance on 30m Pesan</code> — Aktifkan dengan estimasi & pesan',
+        '• <code>/status</code> — Status maintenance dan diagnostik server',
+        '• <code>/maintenance</code> — Status dan tombol cepat',
+        '• <code>/maintenance on 30m Pesan</code> — Aktifkan dengan estimasi dan pesan',
         '• <code>/maintenance off</code> — Matikan mode maintenance',
         '• <code>/maintenance pesan Teks</code> — Ganti pesan maintenance',
         '• <code>/maintenance bypass</code> — Buat link akses admin',
-        '• <code>/appnotify</code> — Pengaturan notifikasi APK',
-        '• <code>/appnotify announce Pesan</code> — Pengumuman untuk APK',
-        '• <code>/appnotify update Pesan</code> — Info pembaruan APK',
-        '• <code>/appnotify enabled on|off</code> — Aktifkan atau matikan pengiriman',
         '• <code>/notifikasi</code> — Preferensi akun aplikasi',
         '• <code>/backup</code> — Kirim backup repo GitHub atau panel Pterodactyl',
         '• <code>/backup repo</code> / <code>/backup panel</code> — Langsung pilih sumber',

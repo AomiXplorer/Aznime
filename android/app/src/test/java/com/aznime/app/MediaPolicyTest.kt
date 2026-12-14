@@ -13,6 +13,13 @@ class MediaPolicyTest {
         for (s in listOf("bytes=7-2", "bytes=0-4,8-10", "bytes=9223372036854775807-"))
             assertTrue(runCatching { MediaPolicy.range(s) }.isFailure)
     }
+    @Test fun fallbackOnlyForKnownPosters() {
+        for (host in listOf("nekopoi.care", "mangasusuku.com")) {
+            assertTrue(MediaPolicy.canRelayPoster("https://$host/uploads/a.jpg?w=320".toHttpUrl()))
+            for (invalid in listOf("https://$host.invalid/a.jpg","http://$host/a.jpg","https://$host/a.php","https://$host:4000/a.jpg"))
+                assertFalse(MediaPolicy.canRelayPoster(invalid.toHttpUrl()))
+        }
+    }
     @Test fun posters() {
         assertEquals("https://m.webtoons.com/", MediaPolicy.referer("webtoon-phinf.pstatic.net"))
         assertNull(MediaPolicy.referer("webtoon-phinf.pstatic.net.invalid"))
