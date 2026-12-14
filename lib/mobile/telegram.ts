@@ -28,7 +28,11 @@ export async function mobileTelegramCommand(
   if (cmd === '/notifikasi') {
     if (!privateChat) return 'Pengaturan akun hanya tersedia di chat pribadi.';
     const user = await telegramLinkedUser(id);
-    if (!user) return 'Hubungkan akun lewat pengaturan aplikasi terlebih dahulu.';
+    if (!user)
+      return [
+        'Akun belum terhubung.',
+        'Buka aplikasi AzNime → Profil → Notifikasi aplikasi → Hubungkan Telegram, lalu tekan tombol Start yang muncul.',
+      ].join('\n');
     const key = args[0],
       value = args[1];
     if (key) {
@@ -68,7 +72,8 @@ export async function mobileTelegramCommand(
           body,
           path: '/',
         });
-      if (!firebaseConfigured()) return 'Pengumuman tersedia di APK selama 24 jam. Sinkronisasi berkala aktif, push instan FCM belum aktif.';
+      if (!firebaseConfigured())
+        return 'Pengumuman masuk antrean dan muncul sebagai notifikasi HP saat aplikasi dibuka atau paling lambat 15 menit lewat sinkronisasi latar belakang. Push instan FCM belum aktif.';
       const result = await deliverPushQueue();
       return `Antrean: ${queued} perangkat. Terkirim: ${result.sent}. Belum terkirim: ${result.failed}. Scheduler melanjutkan antrean.`;
     }
