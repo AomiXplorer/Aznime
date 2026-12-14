@@ -5,6 +5,7 @@ import { GET as imageApi } from '@/app/api/img/route';
 import { GET as videoApi } from '@/app/api/video/route';
 import { GET as filtersApi } from '@/app/api/filters/route';
 import { clientIp, jsonResponse } from '@/lib/auth/http';
+import { accountStats } from '@/lib/auth/account-stats';
 import { consumeRateLimit } from '@/lib/auth/rate-limit';
 import { rateLimitGuard } from '@/lib/api-guard';
 import {
@@ -28,7 +29,7 @@ import {
   removeFavorite,
   sanitizeFavoriteInput,
 } from '@/lib/auth/favorites';
-import { listHistory, sanitizeHistoryItem, syncHistory, upsertHistory } from '@/lib/auth/history';
+import { listHistory, removeHistory, sanitizeHistoryItem, syncHistory, upsertHistory } from '@/lib/auth/history';
 import {
   firebaseConfigured,
   getPushPreferences,
@@ -118,7 +119,10 @@ async function handle(r: NextRequest, c: Context) {
       await mobileLogout(r);
       return jsonResponse({ ok: true });
     }
-    if (m === 'GET' && path === 'me') return jsonResponse({ user: await requireMobileUser(r) });
+    if (m === 'GET' && path === 'me') {
+      const user = await requireMobileUser(r);
+      return jsonResponse({ user, stats: await accountStats(user.id) });
+    }
     if (m === 'GET' && path === 'home') return jsonResponse(await mobileHome());
     if (m === 'GET' && (path === 'catalog' || path === 'search')) {
       if (path === 'search') r.nextUrl.searchParams.set('mode', 'full');
@@ -142,6 +146,12 @@ async function handle(r: NextRequest, c: Context) {
       return jsonResponse(await mobileEpisode(p[1], Boolean(await mobileUser(r))));
     const user = await requireMobileUser(r);
     if (path === 'history') {
+      if (m === 'DELETE') {
+        const animeId = r.nextUrl.searchParams.get('animeId');
+        if (!animeId || animeId.length > 200) throw new MobileError(422, 'ID tidak valid.');
+        await removeHistory(user.id, animeId);
+        return jsonResponse({ ok: true });
+      }
       if (m === 'GET') return jsonResponse({ items: await listHistory(user.id) });
       if (m === 'POST') {
         const item = sanitizeHistoryItem(await body(r));

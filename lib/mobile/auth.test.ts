@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, mock, test } from 'node:test';
+import { NextRequest } from 'next/server';
+import { DELETE as mobileDelete, GET as mobileGet } from '../../app/api/mobile/v1/[...path]/route';
 import { OAuth2Client } from 'google-auth-library';
 import { MobileError, googleChallenge, googleLogin, mobileLogout, mobileUser } from './auth';
 import { sessionTokenHash } from '../auth/crypto';
@@ -7,6 +9,7 @@ import { sessionTokenHash } from '../auth/crypto';
 // In-memory upstreams are confined to this test process; production uses real Redis/Google.
 const original = { ...process.env };
 const values = new Map<string, string>();
+const mutations: string[][] = [];
 const user = {
   id: 'f24c37a2-84ce-4388-8237-d128977c8311',
   email: 'test@example.test',
@@ -31,6 +34,9 @@ before(() => {
     if (redisDown) return new Response('', { status: 503 });
     const [cmd, key, value] = JSON.parse(String(init.body));
     let result: unknown = null;
+    if (cmd === 'EVAL') result = 1;
+    if (cmd === 'ZCARD') result = key.endsWith(':favorites') ? 3 : 7;
+    if (cmd === 'ZREM' || cmd === 'HDEL') { mutations.push([cmd, key, value]); result = 1; }
     if (cmd === 'SET') {
       values.set(key, value);
       result = 'OK';
@@ -130,4 +136,23 @@ test('mobile OAuth audience is used for challenge and verification without repla
     delete process.env.MOBILE_GOOGLE_CLIENT_ID;
   }
   assert.equal((await googleChallenge()).clientId, website);
+});
+
+
+test('mobile history deletion and profile counts use the authenticated owner, never a supplied userId', async () => {
+  const token = 'd'.repeat(43);
+  values.set('mobile:session:' + sessionTokenHash(token), JSON.stringify({userId:user.id,expiresAt:Date.now()+60000}));
+  mutations.length=0;
+  const request = new NextRequest('https://example.test/api/mobile/v1/history?animeId=anime-one&userId=other-owner', {method:'DELETE',headers:{authorization:'Bearer '+token}});
+  const result=await mobileDelete(request,{params:Promise.resolve({path:['history']})});
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{ok:true});
+  assert.deepEqual(mutations,[['ZREM',`user:${user.id}:history`,'anime-one'],['HDEL',`user:${user.id}:history:data`,'anime-one']]);
+  const profile=await mobileGet(new NextRequest('https://example.test/api/mobile/v1/me?userId=other-owner',{headers:{authorization:'Bearer '+token}}),{params:Promise.resolve({path:['me']})});
+  const data=await profile.json();
+  assert.equal(data.user.id,user.id);
+  assert.deepEqual(data.stats,{history:7,favorites:3});
+  assert.equal('passwordHash' in data.user,false);
+  const unauthorized=await mobileDelete(new NextRequest('https://example.test/api/mobile/v1/history?animeId=anime-one&userId='+user.id,{method:'DELETE'}),{params:Promise.resolve({path:['history']})});
+  assert.equal(unauthorized.status,401);
 });
