@@ -1,0 +1,52 @@
+name: Android local UI validation
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'native-ui/**'
+      - 'scripts/build-native-ui.mjs'
+      - 'lib/mobile/**'
+      - 'app/api/mobile/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android-ci.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - name: Check website types and account/provider contracts
+        run: |
+          npm run lint
+          node --import tsx --test lib/mobile/*.test.ts lib/player-quality.test.ts lib/nimegami.test.ts
+      - name: Build local website interface
+        run: |
+          npm run build:android-ui
+          node node_modules/typescript/bin/tsc -p native-ui/tsconfig.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install pinned SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compile Android and run unit tests and lint
+        working-directory: android
+        run: ./gradlew --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx2048m -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+      - name: Preserve test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-validation-reports
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/test-results/
+            android/app/build/reports/lint-results-debug.*

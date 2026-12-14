@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, mock, test } from 'node:test';
 import { NextRequest } from 'next/server';
-import { DELETE as mobileDelete, GET as mobileGet } from '../../app/api/mobile/v1/[...path]/route';
+import { DELETE as mobileDelete, GET as mobileGet, POST as mobilePost } from '../../app/api/mobile/v1/[...path]/route';
 import { OAuth2Client } from 'google-auth-library';
 import { MobileError, googleChallenge, googleLogin, mobileLogout, mobileUser } from './auth';
 import { sessionTokenHash } from '../auth/crypto';
@@ -32,10 +32,13 @@ before(() => {
   values.set('oauth:google:google-test', user.id);
   mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
     if (redisDown) return new Response('', { status: 503 });
-    const [cmd, key, value] = JSON.parse(String(init.body));
+    const parsed = JSON.parse(String(init.body));
+    if (Array.isArray(parsed[0])) return Response.json(parsed.map(() => ({result:1})));
+    const [cmd, key, value] = parsed;
     let result: unknown = null;
     if (cmd === 'EVAL') result = 1;
     if (cmd === 'ZCARD') result = key.endsWith(':favorites') ? 3 : 7;
+    if (cmd === 'ZREVRANGE') result = [];
     if (cmd === 'ZREM' || cmd === 'HDEL') { mutations.push([cmd, key, value]); result = 1; }
     if (cmd === 'SET') {
       values.set(key, value);
@@ -155,4 +158,22 @@ test('mobile history deletion and profile counts use the authenticated owner, ne
   assert.equal('passwordHash' in data.user,false);
   const unauthorized=await mobileDelete(new NextRequest('https://example.test/api/mobile/v1/history?animeId=anime-one&userId='+user.id,{method:'DELETE'}),{params:Promise.resolve({path:['history']})});
   assert.equal(unauthorized.status,401);
+});
+
+
+test('older APKs can sync a full history above 32 KiB while authentication and size/count limits remain enforced', async () => {
+  const token='l'.repeat(43);
+  values.set('mobile:session:'+sessionTokenHash(token),JSON.stringify({userId:user.id,expiresAt:Date.now()+60000}));
+  const headers={authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const items=Array.from({length:100},(_,i)=>({animeId:'anime-'+i,title:'海'.repeat(200),poster:'https://example.test/'+'p'.repeat(450),updatedAt:Date.now()-i}));
+  const payload=JSON.stringify({items});assert.ok(Buffer.byteLength(payload)>32768);
+  const response=await mobilePost(new NextRequest('https://example.test/api/mobile/v1/history/sync',{method:'POST',headers,body:payload}),{params:Promise.resolve({path:['history','sync']})});
+  assert.equal(response.status,200);assert.equal((await response.json()).items.length,100);
+  const tooMany=await mobilePost(new NextRequest('https://example.test/api/mobile/v1/history/sync',{method:'POST',headers,body:JSON.stringify({items:[...items,items[0]]})}),{params:Promise.resolve({path:['history','sync']})});
+  assert.equal(tooMany.status,422);
+  const huge=JSON.stringify({items:[],padding:'x'.repeat(1024*1024)});
+  const excessive=await mobilePost(new NextRequest('https://example.test/api/mobile/v1/history/sync',{method:'POST',headers,body:huge}),{params:Promise.resolve({path:['history','sync']})});
+  assert.equal(excessive.status,413);
+  const unauth=await mobilePost(new NextRequest('https://example.test/api/mobile/v1/history/sync',{method:'POST',body:payload}),{params:Promise.resolve({path:['history','sync']})});
+  assert.equal(unauth.status,401);
 });
