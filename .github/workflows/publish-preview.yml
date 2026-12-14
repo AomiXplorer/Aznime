@@ -1,0 +1,40 @@
+name: Publish verified Android 1.0.2 preview
+on:
+  push:
+    branches: [release/android-1.0.2-preview]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'AomiXplorer/Aznime'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: android-v1.0.2-preview
+      APK: AzNime-1.0.2-preview.apk
+    steps:
+      - name: Verify signed package and publish preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          for blob in 919dbec76112124bae13fdceaa1ce84b18d37d8b 3960face577cbd76c6da9d6b4c91ce3bac30910c d357b76299a5cb2b7b5cf06c9b331e858d87ee46 86ab3590afd6f57abb67072472e717e1a02206f3 773a7dfc4486699e7b4c538a15f90962a55b730b 1c1134583447fa1c7326d8e79dfda74760e299eb 3430f0a2dd8aaf6076f51711a625a68a22495ccf 6b13b2a4f4edb7a0d90a1b70983e40d7cd572e8a c0d8e33339b56bec6dacb680f663f08315840983 6a5da53cc3ca9532e7e27d4adb0c6a2ac57280bb 66dfe2727f6d8f084bb7fad13c7cdcb5910bc8f4 e8d4702491010f762f58bc34ce0338891c27081f ae6ac4d747a097418643ef6674218a2e0c6c3f06 9fff1cba8680d09b61beb0028157e7e83d8523b1 52310126e4bf96826df8b161212b8dbb2ae3bb62 6fdb3bc5d037bc01001c8e428ed06952e48c0004 3a9ae7e6f39439a21655fbd04df73909be10ac9f dbaef65cb736c55959d1be2ec226e87dffd90b27 6c25258d04dad00baa1e7d74b50ef57ea8b9a2c3; do
+            gh api "repos/$GH_REPO/git/blobs/$blob" --jq .content | base64 -d >> "$APK"
+          done
+          echo "0773e0099cd023658dff8adacb19037479ffb532bcb1d3f38dc086e43d8e3d08  $APK" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          sdk=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$sdk" verify --print-certs "$APK" > certificate.txt
+          grep -Fi 'certificate SHA-256 digest: 71353a23c5d469c187fbd125b5ef0d3b23cd8a96536881f506a2f57bb51fcafc' certificate.txt
+          cat > notes.md <<'NOTES'
+          **Prarilis Android untuk pengujian.** Tampilan web AzNime dikemas lokal di APK. Login Google dan koneksi data ditangani Kotlin. Pemutar iframe tampil di aplikasi. Ada perbaikan sinkronisasi riwayat panjang dan penghapusan favorit.
+
+          **Pengguna preview lama:** sertifikat berubah. Jangan hapus aplikasi lama sebelum riwayat tersinkron dan terlihat di akun web. APK ini tidak bisa dipasang langsung di atas preview lama yang memakai sertifikat berbeda.
+
+          Login Google dengan sertifikat baru dan pemutaran Vastads, Abyss, serta BerkasDrive masih perlu diuji di perangkat. Push FCM belum aktif. Sumber film HTTP belum didukung.
+          NOTES
+          gh release create "$TAG" "$APK" SHA256SUMS --target 553023dabd3d152be40f80c7b50d10a5e2e41bed --title 'AzNime Android 1.0.2 Preview' --prerelease --latest=false --notes-file notes.md
+          gh release view "$TAG" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[]|{name,size,digest}]}'
+          gh release download "$TAG" --pattern "$APK" --dir check
+          (cd check && sha256sum -c ../SHA256SUMS)
