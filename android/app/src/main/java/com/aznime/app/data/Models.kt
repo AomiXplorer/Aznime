@@ -139,7 +139,7 @@ data class History(
 data class HistoryFeed(val items: List<History> = emptyList())
 
 data class PushPreferences(
-    val enabled: Boolean = false,
+    val enabled: Boolean = true,
     val episodes: Boolean = true,
     val following: Boolean = true,
     val announcements: Boolean = true,

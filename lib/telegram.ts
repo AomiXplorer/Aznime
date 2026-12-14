@@ -1,4 +1,5 @@
 import { mobileTelegramCommand } from './mobile/telegram';
+import { appMaintenance, appMaintenanceCommand } from './mobile/maintenance';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
   consumePendingAction,
@@ -373,18 +374,68 @@ function buildDiagnosticsSummary(): string {
   ].join('\n');
 }
 
+const WELCOME_TEXT = [
+  '<b>AzNime</b>',
+  '',
+  'Bot ini mengirim pengumuman dan info pembaruan aplikasi AzNime ke ponselmu.',
+  '',
+  '<b>Cara mengaktifkan notifikasi</b>',
+  '1. Buka aplikasi AzNime.',
+  '2. Masuk ke Profil → Notifikasi aplikasi.',
+  '3. Pilih Hubungkan Telegram, lalu tekan tombol Start yang muncul.',
+  '4. Izinkan notifikasi Android saat diminta.',
+  '',
+  'Setelah terhubung, kirim <code>/notifikasi</code> untuk melihat atau mengubah pengaturan.',
+].join('\n');
+
+const WELCOME_KEYBOARD: InlineButton[][] = [
+  [{ text: 'Buka AzNime', url: 'https://aznime.com' }],
+];
+
+/** Status maintenance APK dengan tombol cepat, dipakai /start dan /appmaintenance. */
+async function apkCard(): Promise<{ text: string; keyboard: InlineButton[][] }> {
+  let state: { enabled: boolean; message: string } | null = null;
+  let failure = '';
+  try {
+    state = await appMaintenance();
+  } catch (error) {
+    failure = error instanceof Error ? error.message : 'Status tidak tersedia.';
+  }
+  const status = state
+    ? state.enabled
+      ? '<b>AKTIF</b> · aplikasi menampilkan layar pemeliharaan'
+      : '<b>NONAKTIF</b> · aplikasi berjalan normal'
+    : `tidak bisa dibaca (${failure})`;
+  const lines = [
+    '<b>Maintenance APK</b>',
+    `Status: ${status}`,
+    state?.enabled && state.message ? `Pesan: ${escapeHtml(state.message)}` : null,
+    '',
+    '<i>/appmaintenance on Pesan · /appmaintenance off · /appnotify announce Pesan</i>',
+  ].filter((line): line is string => line !== null);
+  return {
+    text: lines.join('\n'),
+    keyboard: [
+      [
+        state?.enabled
+          ? { text: 'Matikan Maintenance APK', callback_data: 'a:off' }
+          : { text: 'Aktifkan Maintenance APK', callback_data: 'a:on' },
+      ],
+      [{ text: 'Refresh Status APK', callback_data: 'a:refresh' }],
+    ],
+  };
+}
+
 async function handleMessage(message: TelegramMessage, siteOrigin: string): Promise<void> {
   const chatId = message.chat.id;
   const userId = message.from?.id;
 
+  const admin = isAuthorizedTelegramAdmin(userId, chatId);
+
   const mobileText=(message.text||'').trim();
   if(userId && (/^\/(?:notifikasi|appnotify|appmaintenance)(?:@\w+)?(?:\s|$)/.test(mobileText)||/^\/start(?:@\w+)?\s+link_/.test(mobileText))){
-    const reply=await mobileTelegramCommand(mobileText,userId,message.chat.type==='private'&&chatId===userId,isAuthorizedTelegramAdmin(userId,chatId),message.message_id);
+    const reply=await mobileTelegramCommand(mobileText,userId,message.chat.type==='private'&&chatId===userId,admin,message.message_id);
     if(reply)await sendMessage(chatId,escapeHtml(reply));return;
-  }
-  if (!isAuthorizedTelegramAdmin(userId, chatId)) {
-    logUnauthorizedTelegramAttempt('message', userId, chatId);
-    return;
   }
 
   const rawText = (message.text || '').trim();
@@ -395,8 +446,13 @@ async function handleMessage(message: TelegramMessage, siteOrigin: string): Prom
   const subRaw = restTokens.join(' ').trim();
 
   if (command === '/start' || command === '/help') {
+    if (!admin) {
+      await sendMessage(chatId, WELCOME_TEXT, WELCOME_KEYBOARD);
+      return;
+    }
     const state = await getMaintenanceState({ bypassCache: true });
     const card = buildStatusCard(state);
+    const apk = await apkCard();
     await sendMessage(
       chatId,
       [
@@ -423,9 +479,16 @@ async function handleMessage(message: TelegramMessage, siteOrigin: string): Prom
         '• <code>/backup repo</code> / <code>/backup panel</code> — Langsung pilih sumber',
         '',
         card.text,
+        '',
+        apk.text,
       ].join('\n'),
-      card.keyboard
+      [...card.keyboard, ...apk.keyboard]
     );
+    return;
+  }
+
+  if (!admin) {
+    logUnauthorizedTelegramAttempt('message', userId, chatId);
     return;
   }
 
@@ -556,6 +619,25 @@ async function handleCallbackQuery(query: TelegramCallbackQuery, siteOrigin: str
   }
 
   const data = query.data || '';
+
+  if (data.startsWith('a:')) {
+    const action = data.slice(2);
+    try {
+      if (action === 'on' || action === 'off') {
+        const reply = await appMaintenanceCommand([action]);
+        const apk = await apkCard();
+        await editMessageText(chatId, msg.message_id, `${escapeHtml(reply)}\n\n${apk.text}`, apk.keyboard);
+        await answerCallbackQuery(query.id, action === 'on' ? 'APK dimaintenance.' : 'APK dibuka kembali.');
+        return;
+      }
+      const apk = await apkCard();
+      await editMessageText(chatId, msg.message_id, apk.text, apk.keyboard);
+      await answerCallbackQuery(query.id, 'Status APK diperbarui.');
+    } catch (error) {
+      await answerCallbackQuery(query.id, error instanceof Error ? error.message.slice(0, 180) : 'Gagal.');
+    }
+    return;
+  }
 
   if (data === 'm:refresh') {
     const state = await getMaintenanceState({ bypassCache: true });

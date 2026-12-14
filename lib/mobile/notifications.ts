@@ -13,7 +13,7 @@ export interface PushPreferences {
   followed_anime_ids: string[];
 }
 export const PUSH_DEFAULTS: PushPreferences = {
-  enabled: false,
+  enabled: true,
   episodes: true,
   following: true,
   announcements: true,
@@ -57,7 +57,7 @@ async function ensureOwner(id: string) {
     (
       await db
         .from('aznime_push_preferences')
-        .upsert({ user_id: id }, { onConflict: 'user_id', ignoreDuplicates: true })
+        .upsert({ user_id: id, enabled: true }, { onConflict: 'user_id', ignoreDuplicates: true })
     ).error,
   );
 }

@@ -37,7 +37,7 @@ class BroadcastJob : JobService() {
             if (jobs.getPendingJob(ID) == null) {
                 jobs.schedule(JobInfo.Builder(ID, ComponentName(app, BroadcastJob::class.java))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(30 * 60_000L).build())
+                    .setPeriodic(15 * 60_000L).build())
             }
             app.scope.launch { runCatching { sync(app) } }
         }

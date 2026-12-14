@@ -38,12 +38,25 @@ object PushRegistration {
         runCatching { initialize(app, Gson().fromJson(raw, FirebaseConfig::class.java)) }
     }
 
+    private fun bundled(app: AzNimeApplication): FirebaseConfig? {
+        val values =
+            FirebaseConfig(
+                app.getString(R.string.google_api_key),
+                app.getString(R.string.google_app_id),
+                app.getString(R.string.project_id),
+                app.getString(R.string.gcm_defaultSenderId),
+            )
+        return values.takeIf { it.apiKey.isNotBlank() && it.appId.isNotBlank() && it.projectId.isNotBlank() && it.senderId.isNotBlank() }
+    }
+
     suspend fun refresh(app: AzNimeApplication): Boolean {
         app.store.settings.first { it.ready }
         if (app.store.token == null) return false
-        val config = app.repository.cached("config") { app.repository.api.config() }
-        val f = config.firebase ?: return false
-        if (!config.pushConfigured) return false
+        val config = runCatching { app.repository.cached("config") { app.repository.api.config() } }.getOrNull()
+        // The bundled Firebase options keep push working when the server only exposes the
+        // public project values through the APK resources.
+        val f = config?.firebase ?: bundled(app) ?: return false
+        if (config != null && !config.pushConfigured && f === config.firebase) return false
         app.getSharedPreferences("firebase-public", Context.MODE_PRIVATE)
             .edit()
             .putString("config", Gson().toJson(f))

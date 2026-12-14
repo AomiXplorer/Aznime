@@ -80,6 +80,10 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Kirim pengumuman yang tertunda sebagai notifikasi sistem saat aplikasi dibuka.
+            runCatching {
+                com.aznime.app.notifications.BroadcastJob.sync(vm.getApplication<AzNimeApplication>())
+            }
             while (true) {
                 try {
                     vm.repo.api.config().maintenance?.let { maintenance = it }
