@@ -55,8 +55,9 @@ object PushRegistration {
         val config = runCatching { app.repository.cached("config") { app.repository.api.config() } }.getOrNull()
         // The bundled Firebase options keep push working when the server only exposes the
         // public project values through the APK resources.
+        // Registering the installation token is safe before the server can send: delivery
+        // starts working as soon as the trusted backend has its Firebase credentials.
         val f = config?.firebase ?: bundled(app) ?: return false
-        if (config != null && !config.pushConfigured && f === config.firebase) return false
         app.getSharedPreferences("firebase-public", Context.MODE_PRIVATE)
             .edit()
             .putString("config", Gson().toJson(f))
