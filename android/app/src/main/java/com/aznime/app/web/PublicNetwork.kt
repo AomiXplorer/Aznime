@@ -25,12 +25,15 @@ class PublicNetwork(posterCache: Cache) {
     /* Di luar folder Cache OkHttp: DiskLruCache menghapus seluruh isi folder
        cache-nya saat jurnalnya hilang, dan poster tidak boleh ikut terhapus. */
     private val posterDir = java.io.File(posterCache.directory.parentFile ?: posterCache.directory, "poster-bytes-v1").apply { mkdirs() }
-    private val relayOnly = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /* Rute mana yang berhasil terakhir kali, per host, supaya poster berikutnya
+       tidak mengulang rute yang sudah gagal. */
+    private val directWins = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val posterHeaders = mapOf("Cache-Control" to "private, max-age=${POSTER_TTL / 1000}", "X-Content-Type-Options" to "nosniff")
     companion object {
         private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
         private const val IMAGE_ACCEPT = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
         private const val ACCEPT_LANGUAGE = "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
+        private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
         private const val POSTER_TTL = 7L * 24 * 60 * 60 * 1000
         private const val MAX_POSTER = 4 * 1024 * 1024
         private const val RELAY_ONLY_WINDOW = 30L * 60 * 1000
@@ -67,7 +70,7 @@ class PublicNetwork(posterCache: Cache) {
             if (target.host.endsWith(".hidoristream.online")) require(target.encodedPath == "/wp-admin/admin-ajax.php" && body.orEmpty().contains("action=ts_ac_do_search"))
         }
         repeat(6) { hop ->
-            val b = Request.Builder().url(target).header("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36")
+            val b = Request.Builder().url(target).header("User-Agent", BROWSER_UA)
             headers.forEach { (key, value) ->
                 if (key.lowercase() in setOf("accept", "accept-language", "range", "referer", "origin", "content-type") && value.length <= 2048 && !value.contains('\n') && !value.contains('\r')) b.header(key, value)
             }
@@ -120,29 +123,56 @@ class PublicNetwork(posterCache: Cache) {
     private fun poster(value: String, headers: Map<String, String>): Response {
         val target = url(value)
         if (!MediaPolicy.canRelayPoster(target)) return fetch(value, headers = headers, image = true)
-        /* Some poster hosts refuse this app's direct request every time. Remember
-           that for a while so the second poster from the same host does not pay
-           for another doomed round trip before the relay. */
-        if ((relayOnly[target.host] ?: 0L) > System.currentTimeMillis()) return relay(target)
-        val direct = try { fetch(value, headers = headers, image = true) }
-            catch (_: java.io.IOException) { null }
-        if (direct != null) {
-            if (direct.isSuccessful && direct.header("Content-Type").orEmpty().startsWith("image/")) return direct
-            direct.close()
+        /* Poster /hentai dan /manhwa18 berasal dari host yang duduk di belakang
+           Cloudflare dan diblokir ISP Indonesia di tingkat DNS. Rute relay
+           mengambilnya dari server aznime.com (320 px WebP, di-cache CDN), jadi
+           host sumbernya tidak pernah disentuh perangkat. Rute sumber langsung
+           tetap dicoba sebagai cadangan. */
+        val relayFirst = (directWins[target.host] ?: 0L) <= System.currentTimeMillis()
+        val routes = if (relayFirst) listOf(true to ::relay, false to ::directPoster)
+                     else listOf(false to ::directPoster, true to ::relay)
+        var last: Exception? = null
+        for ((isRelay, route) in routes) {
+            /* Setiap kegagalan harus berhenti di sini. Dulu hanya IOException yang
+               ditangkap, padahal blokir ISP dan pemeriksaan alamat melempar
+               IllegalArgumentException; pengecualian itu lolos dan rute relay
+               tidak pernah dicoba, sehingga kartu tampil tanpa poster. */
+            val response = try { route(target, value, headers) } catch (e: Exception) { last = e; null }
+            if (response == null) continue
+            if (response.isSuccessful && response.header("Content-Type").orEmpty().startsWith("image/")) {
+                if (isRelay) directWins.remove(target.host)
+                else if (relayFirst) directWins[target.host] = System.currentTimeMillis() + RELAY_ONLY_WINDOW
+                return response
+            }
+            response.close()
         }
-        relayOnly[target.host] = System.currentTimeMillis() + RELAY_ONLY_WINDOW
-        return relay(target)
+        if (relayFirst) directWins[target.host] = System.currentTimeMillis() + RELAY_ONLY_WINDOW
+        throw last ?: java.io.IOException("Sampul tidak tersedia")
     }
 
-    private fun relay(target: HttpUrl): Response {
+    private fun directPoster(target: HttpUrl, value: String, headers: Map<String, String>): Response =
+        fetch(value, headers = headers, image = true)
+
+    private fun relay(target: HttpUrl, value: String, headers: Map<String, String>): Response {
         // Fixed public image route only. No cookies, API token, user headers or redirect following.
         val relay = HttpUrl.Builder().scheme("https").host("aznime.com")
             .encodedPath("/api/mobile/v1/image")
             .addQueryParameter("u", target.toString()).addQueryParameter("w", "320").build()
-        val response = posters.newCall(Request.Builder().url(relay).header("Accept", "image/*").build()).execute()
-        if (response.isSuccessful && response.header("Content-Type").orEmpty().startsWith("image/")) return response
-        response.close()
-        throw java.io.IOException("Sampul tidak tersedia")
+        val request = Request.Builder().url(relay)
+            .header("User-Agent", BROWSER_UA)
+            .header("Accept", IMAGE_ACCEPT)
+            .header("Accept-Language", ACCEPT_LANGUAGE)
+            .header("Referer", "https://aznime.com/")
+            .header("Sec-Fetch-Dest", "image")
+            .header("Sec-Fetch-Mode", "no-cors")
+            .header("Sec-Fetch-Site", "same-origin")
+            .build()
+        var response = posters.newCall(request).execute()
+        if (response.code in setOf(502, 503, 504)) {
+            response.close()
+            response = posters.newCall(request).execute()
+        }
+        return response
     }
 
     /* Posters are public images shown in lists. Keeping the bytes on disk makes
