@@ -22,10 +22,15 @@ class PublicNetwork(posterCache: Cache) {
     // Keep the socket idle timeout, but do not expire a healthy media transfer.
     private val streaming = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
     private val posters = client.newBuilder().cache(posterCache).build()
-    private val posterDir = java.io.File(posterCache.directory, "posters-v1").apply { mkdirs() }
+    /* Di luar folder Cache OkHttp: DiskLruCache menghapus seluruh isi folder
+       cache-nya saat jurnalnya hilang, dan poster tidak boleh ikut terhapus. */
+    private val posterDir = java.io.File(posterCache.directory.parentFile ?: posterCache.directory, "poster-bytes-v1").apply { mkdirs() }
     private val relayOnly = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val posterHeaders = mapOf("Cache-Control" to "private, max-age=${POSTER_TTL / 1000}", "X-Content-Type-Options" to "nosniff")
     companion object {
+        private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+        private const val IMAGE_ACCEPT = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+        private const val ACCEPT_LANGUAGE = "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
         private const val POSTER_TTL = 7L * 24 * 60 * 60 * 1000
         private const val MAX_POSTER = 4 * 1024 * 1024
         private const val RELAY_ONLY_WINDOW = 30L * 60 * 1000
@@ -69,6 +74,18 @@ class PublicNetwork(posterCache: Cache) {
             if (b.build().header("Referer") == null && (target.host == "nimegami.id" || target.host.endsWith(".berkasdrive.com"))) b.header("Referer", "https://nimegami.id/")
             if (method == "POST") b.post(body.orEmpty().toRequestBody(null)) else b.method(method, null)
             if (image) MediaPolicy.referer(target.host)?.let { b.header("Referer", it) }
+            /* Sebagian sumber duduk di belakang Cloudflare dan membalas 403
+               untuk permintaan tanpa Accept/Accept-Language, walaupun UA-nya
+               sudah Chrome. Tanpa header ini halaman /hentai dan /manhwa18
+               kembali kosong: HTML-nya yang ditolak, bukan gambarnya. */
+            if (b.build().header("Accept") == null) b.header("Accept", acceptFor(method, image, media))
+            if (b.build().header("Accept-Language") == null) b.header("Accept-Language", ACCEPT_LANGUAGE)
+            if (method == "GET" && !image && !media) {
+                b.header("Upgrade-Insecure-Requests", "1")
+                b.header("Sec-Fetch-Mode", "navigate")
+                b.header("Sec-Fetch-Dest", "document")
+                b.header("Sec-Fetch-Site", "none")
+            }
             val kc = media && target.host == "stream-stor.berkasdrive.com"
             if (kc) {
                 b.header("Accept-Encoding", "identity")
@@ -93,6 +110,13 @@ class PublicNetwork(posterCache: Cache) {
         }
         error("Terlalu banyak pengalihan sumber.")
     }
+    private fun acceptFor(method: String, image: Boolean, media: Boolean): String = when {
+        image -> IMAGE_ACCEPT
+        media -> "*/*"
+        method == "POST" -> "application/json, text/plain, */*"
+        else -> HTML_ACCEPT
+    }
+
     private fun poster(value: String, headers: Map<String, String>): Response {
         val target = url(value)
         if (!MediaPolicy.canRelayPoster(target)) return fetch(value, headers = headers, image = true)
@@ -130,13 +154,32 @@ class PublicNetwork(posterCache: Cache) {
         return java.io.File(java.io.File(posterDir, name.substring(0, 2)).apply { mkdirs() }, name)
     }
 
+    /** Berkas yang setengah tertulis tidak boleh pernah dilayani sebagai poster. */
+    private fun looksLikeImage(bytes: ByteArray): Boolean {
+        if (bytes.size < 16) return false
+        fun at(i: Int) = bytes[i].toInt() and 0xff
+        val jpeg = at(0) == 0xFF && at(1) == 0xD8
+        val png = at(0) == 0x89 && at(1) == 0x50 && at(2) == 0x4E && at(3) == 0x47
+        val gif = at(0) == 0x47 && at(1) == 0x49 && at(2) == 0x46
+        val webp = at(0) == 0x52 && at(1) == 0x49 && at(2) == 0x46 && at(3) == 0x46 && at(8) == 0x57 && at(9) == 0x45 && at(10) == 0x42 && at(11) == 0x50
+        val avif = at(4) == 0x66 && at(5) == 0x74 && at(6) == 0x79 && at(7) == 0x70
+        return jpeg || png || gif || webp || avif
+    }
+
     private fun cachedPoster(target: HttpUrl): WebResourceResponse? {
         val file = posterFile(target)
-        if (!file.isFile || System.currentTimeMillis() - file.lastModified() > POSTER_TTL) return null
+        if (!file.isFile || file.length() < 16L || System.currentTimeMillis() - file.lastModified() > POSTER_TTL) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (!looksLikeImage(bytes)) {
+            runCatching { file.delete() }
+            return null
+        }
         val type = java.io.File(file.parentFile, file.name + ".type")
         val mime = runCatching { type.readText() }.getOrDefault("image/jpeg")
-        return WebResourceResponse(mime, null, 200, "OK", posterHeaders, file.inputStream())
+        return WebResourceResponse(mime, null, 200, "OK", posterHeadersOf(bytes.size), ByteArrayInputStream(bytes))
     }
+
+    private fun posterHeadersOf(size: Int) = posterHeaders + ("Content-Length" to size.toString())
 
     private fun imageResponse(target: HttpUrl, value: String, headers: Map<String, String>): WebResourceResponse {
         val response = poster(value, headers)
@@ -149,14 +192,16 @@ class PublicNetwork(posterCache: Cache) {
         }
         val bytes = body.bytes()
         response.close()
-        if (bytes.isEmpty() || bytes.size > MAX_POSTER) return WebResourceResponse("text/plain", "UTF-8", 502, "Unavailable",
+        if (!looksLikeImage(bytes) || bytes.size > MAX_POSTER) return WebResourceResponse("text/plain", "UTF-8", 502, "Unavailable",
             mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"), ByteArrayInputStream(ByteArray(0)))
         runCatching {
             val file = posterFile(target)
-            file.writeBytes(bytes)
+            val temp = java.io.File(file.parentFile, file.name + ".part")
+            temp.writeBytes(bytes)
+            if (!temp.renameTo(file)) temp.delete()
             java.io.File(file.parentFile, file.name + ".type").writeText(mime)
         }
-        return WebResourceResponse(mime, null, 200, "OK", posterHeaders, ByteArrayInputStream(bytes))
+        return WebResourceResponse(mime, null, 200, "OK", posterHeadersOf(bytes.size), ByteArrayInputStream(bytes))
     }
     fun resource(value: String, method: String, headers: Map<String, String>, metadata: Boolean, follow: Boolean = true, image: Boolean = false): WebResourceResponse {
         if (image && !metadata && method == "GET") {
