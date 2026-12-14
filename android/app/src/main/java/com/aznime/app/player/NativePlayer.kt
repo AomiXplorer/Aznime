@@ -133,6 +133,7 @@ fun NativePlayer(
     }
     LaunchedEffect(source?.url, player) {
         failed = null
+        ready = false
         if (source?.native == true && source.url != null) {
             sourceFactory.setDefaultRequestProperties(source.headers)
             val position = resume ?: (vm.store.position(e.id) * 1000 to true)
@@ -148,6 +149,7 @@ fun NativePlayer(
         } else {
             player.pause()
             loading = false
+            if (source?.url != null) vm.repo.record(e, vm.store.position(e.id))
         }
     }
     LaunchedEffect(player) {
@@ -208,22 +210,14 @@ fun NativePlayer(
                             Text("Coba lagi")
                         }
                     }
-            } else
-                Column(
-                    Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null)
-                    Text(
-                        if (source == null) "Belum ada server yang tersedia untuk episode ini."
-                        else "Sumber ini memakai pemutar web."
-                    )
-                    if (source == null)
-                        TextButton(onClick = { vm.watch(e.id) }) { Text("Muat ulang episode") }
-                    Button(onClick = { openWeb(activity, source?.url ?: e.webUrl) }) {
-                        Text(if (source == null) "Buka halaman episode" else "Buka pemutar web")
-                    }
+            } else if (source?.url != null) {
+                EmbeddedPlayer(source, fullscreen, onFullscreen)
+            } else {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Belum ada server yang tersedia untuk episode ini.")
+                    TextButton(onClick = { vm.watch(e.id) }) { Text("Muat ulang episode") }
                 }
+            }
             if (fullscreen)
                 IconButton(
                     onClick = { onFullscreen(false) },
@@ -242,7 +236,7 @@ fun NativePlayer(
                         Spacer(Modifier.width(8.dp))
                         Text("Kualitas & server")
                     }
-                    IconButton(onClick = { onFullscreen(true) }, enabled = source?.native == true) {
+                    IconButton(onClick = { onFullscreen(true) }, enabled = source?.url != null) {
                         Icon(Icons.Default.Fullscreen, "Layar penuh")
                     }
                 }
@@ -258,7 +252,7 @@ fun NativePlayer(
                                 {
                                     if (selected != i) {
                                         save()
-                                        resume = player.currentPosition to player.playWhenReady
+                                        resume = if (source?.native == true) player.currentPosition to player.playWhenReady else null
                                         selected = i
                                     }
                                 },
@@ -293,12 +287,14 @@ fun NativePlayer(
                                 }
                             }
                         }
+                    if (source?.native == true) {
                     Text("Kecepatan", style = MaterialTheme.typography.labelLarge)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         listOf(.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
                             TextButton(onClick = { player.setPlaybackSpeed(s) }) { Text("${s}×") }
                         }
                     }
+                    } else Text("Kualitas dan kecepatan tersedia di pengaturan pemutar.", color = Muted)
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Surface)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

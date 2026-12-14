@@ -1,0 +1,99 @@
+package com.aznime.app.web
+
+import android.webkit.WebResourceResponse
+import java.io.ByteArrayInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** Separate public transport: deliberately has no session interceptor or account cookie jar. */
+class PublicNetwork {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(90, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
+        .dns(object : Dns { override fun lookup(hostname: String): List<InetAddress> = Dns.SYSTEM.lookup(hostname).also { addresses ->
+            require(addresses.isNotEmpty() && addresses.none { privateAddress(it) }) { "Alamat jaringan tidak diizinkan." }
+        } }).build()
+
+    companion object {
+        fun privateAddress(ip: InetAddress): Boolean {
+            if (ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress || ip.isMulticastAddress) return true
+            val bytes = ip.address
+            if (bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc) return true
+            if (bytes.size == 4) {
+                val a = bytes[0].toInt() and 255; val b = bytes[1].toInt() and 255
+                if (a == 0 || a == 127 || a >= 224 || a == 100 && b in 64..127 || a == 169 && b == 254) return true
+            }
+            return false
+        }
+        fun url(value: String): HttpUrl {
+            val u = value.toHttpUrlOrNull() ?: error("Alamat sumber tidak valid.")
+            require(u.isHttps && u.port == 443 && u.username.isEmpty() && u.password.isEmpty())
+            val host = u.host.lowercase()
+            require(host != "localhost" && !host.endsWith(".local") && !host.endsWith(".internal"))
+            require(host != "aznime.com" && !host.endsWith(".aznime.com") && host != "aznime.web.id" && !host.endsWith(".vercel.app") && !host.endsWith(".supabase.co") && !host.endsWith(".upstash.io") && host != "appassets.androidplatform.net")
+            return u
+        }
+    }
+    fun fetch(value: String, method: String = "GET", headers: Map<String, String> = emptyMap(), body: String? = null, follow: Boolean = true): Response {
+        require(method in setOf("GET", "HEAD", "POST"))
+        var target = url(value)
+        if (method == "POST") {
+            // Only public, read-only source APIs. These requests never use the account client.
+            require(target.host == "graphql.anilist.co" || target.host.endsWith(".hidoristream.online"))
+            require((body?.length ?: 0) <= 32768 && !Regex("\\bmutation\\b", RegexOption.IGNORE_CASE).containsMatchIn(body.orEmpty()))
+            if (target.host.endsWith(".hidoristream.online")) require(target.encodedPath == "/wp-admin/admin-ajax.php" && body.orEmpty().contains("action=ts_ac_do_search"))
+        }
+        repeat(6) { hop ->
+            val b = Request.Builder().url(target).header("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36")
+            headers.forEach { (key, value) ->
+                if (key.lowercase() in setOf("accept", "accept-language", "range", "referer", "origin", "content-type") && value.length <= 2048 && !value.contains('\n') && !value.contains('\r')) b.header(key, value)
+            }
+            if (b.build().header("Referer") == null && (target.host == "nimegami.id" || target.host.endsWith(".berkasdrive.com"))) b.header("Referer", "https://nimegami.id/")
+            if (method == "POST") b.post(body.orEmpty().toRequestBody(null)) else b.method(method, null)
+            val response = client.newCall(b.build()).execute()
+            if (follow && response.code in setOf(301, 302, 303, 307, 308)) {
+                val next = response.header("Location")?.let { target.resolve(it) }
+                response.close()
+                require(method != "POST" && next != null && hop < 5) { "Pengalihan sumber tidak valid." }
+                target = url(next.toString())
+            } else return response
+        }
+        error("Terlalu banyak pengalihan sumber.")
+    }
+    fun resource(value: String, method: String, headers: Map<String, String>, metadata: Boolean, follow: Boolean = true): WebResourceResponse {
+        val r = fetch(value, method, headers, follow = follow)
+        val mime = r.header("Content-Type").orEmpty().substringBefore(';').ifBlank { "application/octet-stream" }
+        val safeHeaders = mutableMapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff", "Content-Security-Policy" to "sandbox; default-src 'none'")
+        if (metadata) {
+            safeHeaders["X-Aznime-Status"] = r.code.toString(); safeHeaders["X-Aznime-Url"] = r.request.url.toString(); safeHeaders["X-Aznime-Content-Type"] = r.header("Content-Type").orEmpty()
+            r.header("Location")?.let { safeHeaders["Location"] = it }
+        } else {
+            require(mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/") || mime.contains("mpegurl") || mime == "application/octet-stream") { r.close(); "Jenis sumber tidak diizinkan." }
+            for (key in listOf("Content-Range", "Accept-Ranges", "Content-Length")) r.header(key)?.let { safeHeaders[key] = it }
+        }
+        if (!metadata && (mime.contains("mpegurl") || r.request.url.encodedPath.endsWith(".m3u8"))) {
+            val content = r.body?.string().orEmpty(); r.close(); require(content.length <= 2_000_000)
+            fun proxy(uri: String): String = "/api/video?u=" + java.net.URLEncoder.encode(r.request.url.resolve(uri).toString(), "UTF-8") + "&referer=" + java.net.URLEncoder.encode(headers["Referer"].orEmpty(), "UTF-8")
+            val playlist = content.lineSequence().joinToString("\n") { line ->
+                if (line.isBlank()) line else if (line.startsWith('#')) Regex("URI=\"([^\"]+)\"").replace(line) { "URI=\"${proxy(it.groupValues[1])}\"" } else proxy(line.trim())
+            }
+            safeHeaders.remove("Content-Length")
+            return WebResourceResponse("application/vnd.apple.mpegurl", "UTF-8", 200, "OK", safeHeaders, ByteArrayInputStream(playlist.toByteArray()))
+        }
+        val input = r.body?.byteStream() ?: ByteArrayInputStream(byteArrayOf())
+        val bounded = object : FilterInputStream(input) {
+            var count = 0L
+            override fun read(): Int { val n = super.read(); if (n >= 0) checkCount(1); return n }
+            override fun read(b: ByteArray, off: Int, len: Int): Int { val n = `in`.read(b, off, len); if (n > 0) checkCount(n); return n }
+            private fun checkCount(n: Int) { count += n; if (metadata && count > 10_000_000) { close(); throw java.io.IOException("Respons sumber terlalu besar.") } }
+            override fun close() { super.close(); r.close() }
+        }
+        val code = if (metadata) 200 else r.code.takeIf { it !in 300..399 } ?: 502
+        return WebResourceResponse(if (metadata) "text/plain" else mime, "UTF-8", code.coerceIn(100, 599), r.message.ifBlank { "Response" }, safeHeaders, bounded)
+    }
+}

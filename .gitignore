@@ -42,3 +42,10 @@ android/**/*.keystore
 android/app/google-services.json
 
 android/.kotlin/
+
+# Generated local Android web bundle
+android/app/src/main/assets/site/
+native-ui/generated/
+
+# Private Android signing containers
+*.p12

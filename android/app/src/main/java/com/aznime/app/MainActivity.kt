@@ -52,11 +52,60 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var splash by remember { mutableStateOf(true) }
+    var player by remember { mutableStateOf<String?>(null) }
+    var returnPath by remember { mutableStateOf<String?>(null) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var extras by remember { mutableStateOf(false) }
+    var inbox by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(650); splash = false }
+    if (settings.accepted && settings.onboarded) AppUpdatePrompt(vm.repo.http)
+    Box(Modifier.fillMaxSize().background(Canvas)) {
+        when {
+            splash || !settings.ready -> SplashScreen()
+            !settings.accepted -> Box(Modifier.safeDrawingPadding()) { Disclaimer { vm.accept() } }
+            !settings.onboarded -> Box(Modifier.safeDrawingPadding()) { Onboarding(settings.reduceMotion) { vm.onboardingDone() } }
+            settings.token == null -> Box(Modifier.safeDrawingPadding()) { LoginScreen(vm) }
+            else -> {
+                if (player == null) com.aznime.app.web.SharedWebUi(vm, pendingPath ?: returnPath, { consumePath(); returnPath = null },
+                    { returnPath = "/watch/$it"; player = it }, { extras = true })
+                if (extras) {
+                    BackHandler { if (inbox) inbox = false else extras = false }
+                    Scaffold(containerColor = Canvas, modifier = Modifier.fillMaxSize().safeDrawingPadding(), topBar = {
+                        TopAppBar(title = { Text(if (inbox) "Notifikasi" else "Notifikasi aplikasi") },
+                            navigationIcon = { IconButton(onClick = { if (inbox) inbox = false else extras = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
+                            actions = { if (!inbox) IconButton(onClick = { inbox = true }) { Icon(Icons.Default.NotificationsNone, "Kotak masuk") } })
+                    }) { padding -> Box(Modifier.fillMaxSize().padding(padding)) {
+                        if (inbox) InboxScreen(vm) { player = it.takeIf { p -> p.startsWith("/watch/") }?.substringAfterLast('/'); extras = false }
+                        else NotificationSettings(vm)
+                    } }
+                }
+                player?.let { id ->
+                    val state by vm.watch.collectAsStateWithLifecycle()
+                    LaunchedEffect(id) { vm.watch(id) }
+                    BackHandler { if (fullscreen) fullscreen = false else player = null }
+                    Box(Modifier.fillMaxSize().background(Canvas)) {
+                        when {
+                            state.loading -> LoadingPane()
+                            state.error != null -> ErrorPane(state.error!!, { vm.watch(id) })
+                            state.data != null -> NativePlayer(state.data!!, vm, fullscreen, { fullscreen = it }, { player = it }) { fullscreen = false; player = null }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) {
+fun AzNimeLegacyApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     if (settings.accepted && settings.onboarded) AppUpdatePrompt(vm.repo.http)
     var splash by remember { mutableStateOf(true) }

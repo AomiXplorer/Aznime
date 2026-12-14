@@ -451,25 +451,6 @@ fun AccountScreen(
 ) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var ready by remember { mutableStateOf<Boolean?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val permission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-            if (allowed) vm.savePush(s.preferences.copy(enabled = true))
-            else
-                message =
-                    "Izin notifikasi belum diberikan. Ubah melalui pengaturan Android jika diperlukan."
-        }
-    LaunchedEffect(s.user?.id) {
-        if (s.token != null) {
-            vm.refreshPush()
-            try {
-                ready = PushRegistration.refresh(context.applicationContext as AzNimeApplication)
-            } catch (_: Exception) {
-                ready = false
-            }
-        }
-    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
@@ -499,6 +480,81 @@ fun AccountScreen(
             modifier = Modifier.clickable(onClick = onInbox),
         )
         HorizontalDivider(Modifier.padding(20.dp), color = Surface)
+        NotificationControls(vm)
+        HorizontalDivider(Modifier.padding(20.dp), color = Surface)
+        TextButton(
+            onClick = { openWeb(context, "https://aznime.com/privacy") },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Text("Kebijakan privasi")
+        }
+        TextButton(
+            onClick = { openWeb(context, "https://aznime.com/credit") },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Text("Tim di balik AzNime")
+        }
+        TextButton(
+            onClick = { openWeb(context, "https://aznime.com") },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Text("Buka situs AzNime")
+        }
+        if (s.user != null)
+            TextButton(onClick = { vm.logout() }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text("Keluar dari akun", color = MaterialTheme.colorScheme.error)
+            }
+        Text(
+            "AzNime ${BuildConfig.VERSION_NAME}",
+            color = Muted,
+            modifier = Modifier.padding(20.dp),
+        )
+    }
+}
+
+@Composable
+fun InboxScreen(vm: MainViewModel, onOpen: (String) -> Unit) {
+    val entries by vm.inbox.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.inbox() }
+    LazyColumn {
+        item { PageTitle("Notifikasi") }
+        if (entries.isEmpty())
+            item { ErrorPane("Notifikasi yang diterima akan tersimpan di sini.") }
+        items(entries, key = { it.id }) { e ->
+            ListItem(
+                headlineContent = { Text(e.title) },
+                supportingContent = { Text(e.body) },
+                modifier = Modifier.clickable { onOpen(e.path) },
+            )
+            HorizontalDivider(color = Surface)
+        }
+    }
+}
+
+@Composable
+private fun NotificationControls(vm: MainViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var ready by remember { mutableStateOf<Boolean?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val permission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+            if (allowed) vm.savePush(s.preferences.copy(enabled = true))
+            else
+                message =
+                    "Izin notifikasi belum diberikan. Ubah melalui pengaturan Android jika diperlukan."
+        }
+    LaunchedEffect(s.user?.id) {
+        if (s.token != null) {
+            vm.refreshPush()
+            try {
+                ready = PushRegistration.refresh(context.applicationContext as AzNimeApplication)
+            } catch (_: Exception) {
+                ready = false
+            }
+        }
+    }
+    Column(Modifier.padding(vertical = 16.dp)) {
         Text(
             "Notifikasi",
             style = MaterialTheme.typography.titleLarge,
@@ -572,52 +628,10 @@ fun AccountScreen(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
-        HorizontalDivider(Modifier.padding(20.dp), color = Surface)
-        TextButton(
-            onClick = { openWeb(context, "https://aznime.com/privacy") },
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) {
-            Text("Kebijakan privasi")
-        }
-        TextButton(
-            onClick = { openWeb(context, "https://aznime.com/credit") },
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) {
-            Text("Tim di balik AzNime")
-        }
-        TextButton(
-            onClick = { openWeb(context, "https://aznime.com") },
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) {
-            Text("Buka situs AzNime")
-        }
-        if (s.user != null)
-            TextButton(onClick = { vm.logout() }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Text("Keluar dari akun", color = MaterialTheme.colorScheme.error)
-            }
-        Text(
-            "AzNime ${BuildConfig.VERSION_NAME}",
-            color = Muted,
-            modifier = Modifier.padding(20.dp),
-        )
     }
 }
 
 @Composable
-fun InboxScreen(vm: MainViewModel, onOpen: (String) -> Unit) {
-    val entries by vm.inbox.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.inbox() }
-    LazyColumn {
-        item { PageTitle("Notifikasi") }
-        if (entries.isEmpty())
-            item { ErrorPane("Notifikasi yang diterima akan tersimpan di sini.") }
-        items(entries, key = { it.id }) { e ->
-            ListItem(
-                headlineContent = { Text(e.title) },
-                supportingContent = { Text(e.body) },
-                modifier = Modifier.clickable { onOpen(e.path) },
-            )
-            HorizontalDivider(color = Surface)
-        }
-    }
+fun NotificationSettings(vm: MainViewModel) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { NotificationControls(vm) }
 }

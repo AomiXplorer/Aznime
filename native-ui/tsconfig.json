@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "plugins": [],
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "main.tsx",
+    "runtime/**/*.ts",
+    "runtime/**/*.tsx"
+  ],
+  "exclude": [
+    "../node_modules",
+    "generated"
+  ]
+}

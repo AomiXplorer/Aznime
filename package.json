@@ -9,7 +9,8 @@
     "start": "next start -H 0.0.0.0",
     "clean": "rm -rf .next dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test lib/*.test.ts lib/**/*.test.ts"
+    "test": "tsx --test lib/*.test.ts lib/**/*.test.ts",
+    "build:android-ui": "node scripts/build-native-ui.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
@@ -27,12 +28,15 @@
     "undici": "7.30.5"
   },
   "devDependencies": {
+    "@babel/parser": "7.28.5",
     "@electric-sql/pglite": "0.6.0",
     "@tailwindcss/oxide-linux-x64-gnu": "^4.3.5",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "buffer": "6.0.3",
+    "esbuild": "0.28.2",
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",

@@ -26,7 +26,7 @@ android {
         applicationId = "com.aznime.app"
         minSdk = 26
         targetSdk = 35
-        val releaseVersion = providers.environmentVariable("AZNIME_VERSION_NAME").orElse("1.0.1").get()
+        val releaseVersion = providers.environmentVariable("AZNIME_VERSION_NAME").orElse("1.0.2").get()
         require(Regex("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}").matches(releaseVersion))
         val parts = releaseVersion.split('.').map { it.toInt() }
         versionCode = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
@@ -65,7 +65,7 @@ android {
         create("preview") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("production")
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false
@@ -114,6 +114,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.13.0"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.webkit:webkit:1.13.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
@@ -121,3 +122,17 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// Never distribute an APK with absent assets or the desktop-only verification transport.
+val verifyWebsiteBundle by tasks.registering {
+    doLast {
+        val manifest = file("src/main/assets/site/build.json")
+        require(manifest.isFile && file("src/main/assets/site/index.html").isFile) {
+            "Build the shared website UI first: npm run build:android-ui"
+        }
+        require(manifest.readText().contains("\"development\":false")) {
+            "Desktop verification assets cannot be packaged. Run npm run build:android-ui without --dev."
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyWebsiteBundle) }
