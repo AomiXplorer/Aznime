@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Home, Search, CalendarDays, History, UserRound } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
+import { HeroSection } from '../components/HeroSection';
+import { getHome } from '../lib/scraper/anime';
+import { withoutAdult } from '../lib/adult';
 import { Footer } from '../components/Footer';
 import { PreferencesEffect } from '../components/settings/PreferencesEffect';
 import { AnimeGridSkeleton } from '../components/Skeleton';
@@ -36,12 +39,33 @@ function routeMatch(path: string) {
   return null;
 }
 
+// The same read is shared with HomePage via the public worker cache. The hero
+// becomes interactive before the archive, rankings and comic providers return.
+function HomePreview() {
+  const [items, setItems] = useState<React.ComponentProps<typeof HeroSection>['items']>([]);
+  useEffect(() => {
+    let active = true;
+    getHome(1).then(home => {
+      if (active) setItems(withoutAdult(home.featured).slice(0, 6));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return items.length ? <HeroSection items={items}/> : null;
+}
+
 function Content() {
   const route = useRoute();
+  const home = React.useRef<{key: string; until: number; value: React.ReactNode} | null>(null);
   const [page, setPage] = useState<React.ReactNode>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    const path = currentPath();
+    const key = route + document.cookie;
+    if (path === '/' && home.current?.key === key && home.current.until > Date.now()) {
+      setPage(home.current.value); setError(null); setLoading(false);
+      return;
+    }
     let live = true; setLoading(true); setError(null);
     const run = async () => {
       const match = routeMatch(currentPath());
@@ -51,7 +75,10 @@ function Content() {
       for (const layout of layouts.filter((item) => currentPath().split('?')[0].startsWith(item.path))) {
         const wrapper = await layout.load(); element = React.createElement(wrapper.default, { children: element });
       }
-      return expand(element);
+      const result = await expand(element);
+      if (live && path === '/' && React.isValidElement(result) && result.type === React.Fragment)
+        home.current = {key, value:result, until: Date.now() + 60000};
+      return result;
     };
     run().then((value) => { if (live) { setPage(value); setLoading(false); } }).catch((problem) => {
       if (!live) return;
@@ -62,7 +89,7 @@ function Content() {
   }, [route]);
   useEffect(()=>{if(!loading){const anchor=new URL(currentPath(),'https://aznime.com').hash.slice(1);if(anchor)document.getElementById(decodeURIComponent(anchor))?.scrollIntoView();}},[loading]);
   return <main id="main-content" className="flex-1">
-    {loading ? <div className="mx-auto max-w-7xl px-4 py-8"><AnimeGridSkeleton count={12} /></div> : error ? <div className="mx-auto max-w-7xl px-4 py-8"><ErrorState title="Halaman belum tersedia" message={error} /></div> : <>{page}{currentPath().startsWith('/profile') && <div className="mx-auto max-w-7xl px-4 pb-6"><button className="text-[13px] text-zinc-400 underline underline-offset-4" onClick={()=>{void native('extras');}}>Notifikasi aplikasi &amp; Telegram</button>
+    {loading ? <>{currentPath() === '/' && <HomePreview/>}<div className="mx-auto max-w-7xl px-4 py-8"><AnimeGridSkeleton count={6} /></div></> : error ? <div className="mx-auto max-w-7xl px-4 py-8"><ErrorState title="Halaman belum tersedia" message={error} /></div> : <>{page}{currentPath().startsWith('/profile') && <div className="mx-auto max-w-7xl px-4 pb-6"><button className="text-[13px] text-zinc-400 underline underline-offset-4" onClick={()=>{void native('extras');}}>Notifikasi aplikasi &amp; Telegram</button>
         <Link href="/settings" className="ml-5 text-[13px] text-zinc-400 underline underline-offset-4">Pengaturan</Link>
         <Link href="/credit" className="ml-5 text-[13px] text-zinc-400 underline underline-offset-4">Credit</Link></div>}</>}
   </main>;

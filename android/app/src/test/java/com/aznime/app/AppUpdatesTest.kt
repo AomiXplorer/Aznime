@@ -15,6 +15,7 @@ class AppUpdatesTest {
     @Test fun onlyStableReleasesWithAnOfficialApkPromptAnUpdate() {
         val valid = """{"tag_name":"v1.0.2","draft":false,"prerelease":false,"assets":[{"name":"AzNime.apk","browser_download_url":"https://github.com/AomiXplorer/Aznime/releases/download/v1.0.2/AzNime.apk"}]}"""
         assertNotNull(AppVersions.release(valid, "1.0.1"))
+        assertNull(AppVersions.release(valid.replace("download/v1.0.2/", "download/v1.0.0/"), "1.0.1"))
         assertNull(AppVersions.release(valid.replace("github.com/AomiXplorer/Aznime/", "evil.example/AomiXplorer/Aznime/"), "1.0.1"))
         assertNull(AppVersions.release(valid.replace("\"prerelease\":false", "\"prerelease\":true"), "1.0.1"))
         assertNull(AppVersions.release(valid.replace("AzNime.apk", "source.zip"), "1.0.1"))

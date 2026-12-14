@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Settings,
   SkipForward,
+  SkipBack,
   Volume1,
   Volume2,
   VolumeX,
@@ -54,6 +55,7 @@ interface DirectControlsProps {
   onToggleFullscreen: () => void;
   next: EpisodeTarget | null;
   prev: EpisodeTarget | null;
+  showPrevious?: boolean;
   quality: QualityControl | null;
   /** Kunci unik episode untuk menyimpan posisi terakhir. */
   storageKey: string;
@@ -120,6 +122,7 @@ export function DirectControls({
   onToggleFullscreen,
   next,
   prev,
+  showPrevious,
   quality,
   storageKey,
 }: DirectControlsProps) {
@@ -962,6 +965,11 @@ export function DirectControls({
         </div>
 
         <div className="mt-0.5 flex items-center gap-0.5">
+          {showPrevious && prev ? (
+            <BarButton label={`Episode sebelumnya: ${prev.label}`} onClick={() => router.push(prev.href)}>
+              <SkipBack className="size-5 fill-current" aria-hidden="true" />
+            </BarButton>
+          ) : null}
           <BarButton label={playLabel} onClick={togglePlay}>
             <PlayIcon className="size-5 fill-current" aria-hidden="true" />
           </BarButton>

@@ -33,6 +33,7 @@ import { listHistory, removeHistory, sanitizeHistoryItem, syncHistory, upsertHis
 import {
   firebaseConfigured,
   getPushPreferences,
+  mobileInbox,
   registerPushDevice,
   telegramLinkCode,
   unregisterPushDevice,
@@ -182,6 +183,8 @@ async function handle(r: NextRequest, c: Context) {
         return jsonResponse({ ok: true });
       }
     }
+    if (m === 'GET' && path === 'notifications/preferences' && r.nextUrl.searchParams.get('inbox') === '1')
+      return jsonResponse(await mobileInbox(user.id));
     if (path === 'notifications/preferences') {
       if (m === 'GET') return jsonResponse(await getPushPreferences(user.id));
       if (m === 'POST') return jsonResponse(await updatePushPreferences(user.id, await body(r)));

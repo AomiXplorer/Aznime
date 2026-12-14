@@ -569,7 +569,7 @@ private fun NotificationControls(vm: MainViewModel) {
         else {
             if (ready == false)
                 Text(
-                    "Layanan Firebase belum siap. Preferensi akun tetap dapat diatur.",
+                    "Pengumuman dan pembaruan masuk secara berkala. Notifikasi episode instan memerlukan Firebase.",
                     color = Muted,
                     modifier = Modifier.padding(20.dp),
                 )
@@ -584,7 +584,7 @@ private fun NotificationControls(vm: MainViewModel) {
                                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                             else vm.savePush(p.copy(enabled = enabled))
                         },
-                        enabled = ready == true,
+                        enabled = ready != null,
                     )
                 },
             )

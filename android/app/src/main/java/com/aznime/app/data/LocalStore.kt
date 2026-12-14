@@ -177,8 +177,8 @@ class LocalStore(context: Context, scope: CoroutineScope) {
             .getOrDefault(emptyList())
     }
 
-    suspend fun addInbox(item: InboxItem): Boolean {
-        val key = stringPreferencesKey("inbox:" + owner())
+    suspend fun addInbox(item: InboxItem, ownerId: String = owner()): Boolean {
+        val key = stringPreferencesKey("inbox:" + ownerId)
         var inserted = false
         data.edit { p ->
             val old =

@@ -316,7 +316,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-    fun inbox() = viewModelScope.launch { inbox.value = store.inbox() }
+    fun inbox() = viewModelScope.launch {
+        inbox.value = store.inbox()
+        runCatching { com.aznime.app.notifications.BroadcastJob.sync(getApplication()) }
+        inbox.value = store.inbox()
+    }
 
     fun logout() =
         viewModelScope.launch {

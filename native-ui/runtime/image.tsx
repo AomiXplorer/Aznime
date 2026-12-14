@@ -23,5 +23,5 @@ export function RevealImage(props: RevealImageProps) {
     return()=>{alive=false};
   },[src]);
   const actual=cover?`/api/img?u=${encodeURIComponent(cover)}`:src;
-  return <span ref={frame} className="contents"><Original key={actual} {...props} src={actual}/></span>;
+  return <span ref={frame} className="contents"><Original key={actual} {...props} srcSet={cover ? undefined : props.srcSet} src={actual}/></span>;
 }

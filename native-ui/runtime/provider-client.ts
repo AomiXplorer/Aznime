@@ -24,7 +24,22 @@ function sourceWorker() {
   };
   return worker;
 }
+// Only cache read-only catalogue calls. Never reuse account data or signed media URLs.
+const catalog = new Map<string, { until: number; task: Promise<any> }>();
+const publicReads = /:(getHome|getOngoing|getAniListCover|getAniListTrailer|getKomikFeed|getWebtoonFeed|getWebtoonCatalog|getHidoriTitleIndex|getMalzArchivePool)$/;
 export function callSourceWorker<T = any>(method: string, args: unknown[] = []): Promise<T> {
+  if (!publicReads.test(method)) return dispatch<T>(method, args);
+  const key = method + JSON.stringify(args);
+  const hit = catalog.get(key);
+  if (hit && hit.until > Date.now()) return hit.task;
+  const task = dispatch<T>(method, args);
+  const forget = () => { if (catalog.get(key)?.task === task) catalog.delete(key); };
+  catalog.set(key, { until: Date.now() + 90000, task });
+  task.then((data:any) => { if (!data || data.offline) forget(); }, forget);
+  if (catalog.size > 80) catalog.delete(catalog.keys().next().value!);
+  return task;
+}
+function dispatch<T = any>(method: string, args: unknown[] = []): Promise<T> {
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     tasks.set(id, { resolve, reject });

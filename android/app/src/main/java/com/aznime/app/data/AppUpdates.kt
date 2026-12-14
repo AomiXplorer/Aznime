@@ -23,12 +23,13 @@ object AppVersions {
         if (root.get("draft")?.asBoolean == true || root.get("prerelease")?.asBoolean == true) return null
         val tag = root.get("tag_name")?.asString ?: return null
         if (!newer(tag, installed)) return null
-        val apk = root.getAsJsonArray("assets")?.firstOrNull {
+        val asset = root.getAsJsonArray("assets")?.firstOrNull {
             it.asJsonObject.get("name")?.asString?.endsWith(".apk", true) == true
-        }?.asJsonObject?.get("browser_download_url")?.asString ?: return null
+        } ?: return null
+        val apk = asset.asJsonObject.get("browser_download_url")?.asString ?: return null
         val u = runCatching { apk.toHttpUrl() }.getOrNull() ?: return null
         if (u.scheme != "https" || u.host != "github.com" || u.port != 443 || u.username.isNotEmpty() ||
-            !u.encodedPath.startsWith("/AomiXplorer/Aznime/releases/download/") || u.query != null || u.fragment != null) return null
+            u.pathSegments != listOf("AomiXplorer", "Aznime", "releases", "download", tag, asset.asJsonObject.get("name").asString) || u.query != null || u.fragment != null) return null
         return AppRelease(tag, apk, root.get("body")?.asString.orEmpty().take(1200))
     }
 }
@@ -40,8 +41,7 @@ class AppUpdates(private val client: OkHttpClient) {
     suspend fun check(installed: String): AppRelease? {
         lock.lock()
         try {
-            if (System.currentTimeMillis() - lastCheck < 6 * 60 * 60 * 1000L) return cached
-            lastCheck = System.currentTimeMillis()
+            if (System.currentTimeMillis() - lastCheck < 30 * 60 * 1000L) return cached
             val url = "https://api.github.com/repos/AomiXplorer/Aznime/releases?per_page=10".toHttpUrl()
             val text = SourceHttp(client).text(url, permits = { it == url })
             val releases = JsonParser.parseString(text).asJsonArray

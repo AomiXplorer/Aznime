@@ -218,6 +218,22 @@ fun NativePlayer(
                     TextButton(onClick = { vm.watch(e.id) }) { Text("Muat ulang episode") }
                 }
             }
+            if (source?.url != null && failed == null) {
+                Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    e.prev?.id?.let { id ->
+                        IconButton(onClick = { save(); onEpisode(id) },
+                            modifier = Modifier.background(Canvas.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape)) {
+                            Icon(Icons.Default.SkipPrevious, "Episode sebelumnya")
+                        }
+                    }
+                    e.next?.id?.let { id ->
+                        IconButton(onClick = { save(); onEpisode(id) },
+                            modifier = Modifier.background(Canvas.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape)) {
+                            Icon(Icons.Default.SkipNext, "Episode berikutnya")
+                        }
+                    }
+                }
+            }
             if (fullscreen)
                 IconButton(
                     onClick = { onFullscreen(false) },

@@ -125,3 +125,10 @@ test('public database roles cannot access notification tables or privileged RPCs
     { code: '23514' },
   );
 });
+
+test('owner broadcasts require private administrator chat', async () => {
+  const { mobileTelegramCommand } = await import('./telegram');
+  for (const [privateChat, admin] of [[false, true], [true, false]]) {
+    assert.match(await mobileTelegramCommand('/appnotify announce test', 123, privateChat, admin) || '', /pribadi admin/);
+  }
+});

@@ -100,6 +100,7 @@ function plugin(worker) {
       const runtimeImporter = args.importer.startsWith(path.join(native, 'runtime'));
       if (relative === 'lib/preferences.ts' && !runtimeImporter) return { path: path.join(native, 'runtime/preferences.ts') };
       if (!worker && relative === 'components/media/RevealImage.tsx' && !runtimeImporter) return { path: path.join(native, 'runtime/image.tsx') };
+      if (!worker && relative === 'components/comics/ComicGrid.tsx' && !runtimeImporter) return { path: path.join(native, 'runtime/comic-grid.tsx') };
       if (!worker && relative === 'components/VideoPlayer.tsx' && !runtimeImporter) return { path: path.join(native, 'runtime/video.tsx') };
       if (relative === 'lib/auth/history.ts') return { path: path.join(generated, 'history-policy.ts') };
       if (fileAliases.has(relative)) return { path: path.join(native, 'runtime', fileAliases.get(relative)) };
@@ -165,7 +166,7 @@ try { fonts = await read(path.join(fontDir, 'fonts.css')); } catch {
 }
 await fs.cp(fontDir, path.join(out, 'fonts'), { recursive: true });
 await fs.cp(path.join(root, 'public'), path.join(out, 'public'), { recursive: true });
-await fs.writeFile(path.join(out, 'site.css'), fonts + '\n:root{--font-figtree:Figtree;--font-bricolage:"Bricolage Grotesque"}body{padding-bottom:56px}html:has(:fullscreen) body{padding-bottom:0}\n' + css.css + '\n' + styles.join('\n'));
+await fs.writeFile(path.join(out, 'site.css'), fonts + '\n:root{--font-figtree:Figtree;--font-bricolage:"Bricolage Grotesque"}body{padding-bottom:56px}html:has(:fullscreen) body{padding-bottom:0}\n' + css.css + '\n' + styles.join('\n') + '\n@media(max-width: 900px){#main-content section[class*="group/row"]{content-visibility:auto;contain-intrinsic-block-size:auto 265px}header[class*="backdrop-blur"],header [class*="backdrop-blur"]{backdrop-filter:none;background-color:#0c0909}.animate-pulse{animation:none}}');
 await fs.writeFile(path.join(out, 'build.json'), JSON.stringify({ development: dev, pages: pages.length }));
 await fs.writeFile(path.join(out, 'index.html'), `<!doctype html><html lang="id" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self';worker-src 'self' blob:;style-src 'self' 'unsafe-inline';img-src 'self' https: data: blob:;media-src 'self' https: blob:;frame-src https:;connect-src 'self' https:;object-src 'none';base-uri 'none'"><link rel="stylesheet" href="./site.css"><title>Aznime</title></head><body class="flex min-h-screen flex-col bg-canvas text-[#f4f4f5] selection:bg-accent-strong selection:text-white"><div id="app" class="contents"></div><script type="module" src="./app.js"></script></body></html>`);
 const js = (await walk(out)).filter((p) => p.endsWith('.js'));

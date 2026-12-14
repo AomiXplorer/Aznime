@@ -2,7 +2,7 @@ package com.aznime.app.ui
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
@@ -63,6 +63,10 @@ fun Onboarding(reduceMotion: Boolean = false, onDone: () -> Unit) {
             Brand()
             TextButton(onClick = onDone) { Text("Lewati", color = Muted) }
         }
+        val entrance = remember { Animatable(if (reduced) 1f else 0f) }
+        LaunchedEffect(reduced) {
+            if (reduced) entrance.snapTo(1f) else entrance.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
+        }
         HorizontalPager(pager, beyondViewportPageCount = 0, modifier = Modifier.weight(1f)) { page ->
             Column(Modifier.fillMaxSize().graphicsLayer {
                 if (!reduced) {
@@ -74,13 +78,25 @@ fun Onboarding(reduceMotion: Boolean = false, onDone: () -> Unit) {
                     rotationZ = distance * 1.5f
                 }
             }, verticalArrangement = Arrangement.Center) {
+                val artwork = Modifier.fillMaxWidth().weight(1f).heightIn(max = 320.dp).graphicsLayer {
+                    if (!reduced) {
+                        val offset = (page - pager.currentPage - pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                        val intro = 1f - entrance.value
+                        cameraDistance = 16f * density
+                        rotationY = -24f * offset - 16f * intro
+                        rotationX = 9f * intro
+                        translationY = (intro * 24f + abs(offset) * 12f).dp.toPx()
+                        translationX = offset * 28.dp.toPx()
+                        alpha = entrance.value
+                    }
+                }
                 if (page == 0) Image(painterResource(R.drawable.aomi_mascot), "Maskot Aomi",
-                    Modifier.fillMaxWidth().weight(1f).heightIn(max = 320.dp), contentScale = ContentScale.Fit)
+                    artwork, contentScale = ContentScale.Fit)
                 else {
                     val width = art.width / 3
                     val painter = remember(art, page) { BitmapPainter(art,
                         srcOffset = IntOffset((page - 1) * width, 0), srcSize = IntSize(width, art.height)) }
-                    Image(painter, descriptions[page], Modifier.fillMaxWidth().weight(1f).heightIn(max = 320.dp)
+                    Image(painter, descriptions[page], artwork
                         .padding(top = 16.dp), contentScale = ContentScale.Fit)
                 }
                 Text(titles[page], style = MaterialTheme.typography.headlineMedium,

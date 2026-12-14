@@ -43,7 +43,7 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
     private val nativePlayer: (String) -> Unit, private val extras: () -> Unit) : FrameLayout(context) {
     val browser = WebView(context)
     private val gson = Gson()
-    private val public = PublicNetwork()
+    private val public = PublicNetwork(PublicNetwork.posterCache(context.cacheDir))
     private val transport = UUID.randomUUID().toString()
     private var ready = false
     private var pendingRoute: String? = null
@@ -109,7 +109,10 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
                                 val headers = mutableMapOf<String, String>()
                                 request.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.let { headers["Range"] = it.value }
                                 (uri.getQueryParameter("referer") ?: uri.getQueryParameter("ref"))?.let { headers["Referer"] = PublicNetwork.url(it).toString() }
-                                public.resource(target, request.method, headers, false)
+                                val image = uri.path == "/api/img"
+                                val source = if (image) MediaPolicy.thumbnail(PublicNetwork.url(target),
+                                    uri.getQueryParameter("w")?.toIntOrNull(), uri.getQueryParameter("h")?.toIntOrNull()).toString() else target
+                                public.resource(source, request.method, headers, false, image = image)
                             }
                         }
                         else -> loader.shouldInterceptRequest(uri) ?: error(404)
@@ -182,14 +185,22 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
     }
     fun navigate(path: String) { if (!ready) { pendingRoute = path; return }; if (path.startsWith('/') && !path.startsWith("//")) browser.evaluateJavascript("window.__aznimeNavigate&&window.__aznimeNavigate(${gson.toJson(path)})", null) }
     fun back() { if (fullscreen != null) exitFullscreen() else if (browser.canGoBack()) browser.goBack() else navigate("/") }
+    private var originalOrientation: Int? = null
     private fun bars(hidden: Boolean) {
         val activity = context as? android.app.Activity ?: return
+        if (hidden) {
+            originalOrientation = activity.requestedOrientation
+            activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            originalOrientation?.let { activity.requestedOrientation = it }
+            originalOrientation = null
+        }
         WindowCompat.getInsetsController(activity.window, this).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (hidden) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    private fun exitFullscreen() { bars(false); fullscreen?.let { removeView(it) }; fullscreen = null; browser.visibility = View.VISIBLE; fullCallback?.onCustomViewHidden(); fullCallback = null }
+    private fun exitFullscreen() { if (fullscreen == null) return; bars(false); fullscreen?.let { removeView(it) }; fullscreen = null; browser.visibility = View.VISIBLE; fullCallback?.onCustomViewHidden(); fullCallback = null }
     fun pause() { browser.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())", null); browser.onPause() }
     fun close() { exitFullscreen(); browser.stopLoading(); removeView(browser); browser.destroy() }
 }

@@ -11,7 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Separate public transport: deliberately has no session interceptor or account cookie jar. */
-class PublicNetwork {
+class PublicNetwork(posterCache: Cache) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
@@ -19,7 +19,14 @@ class PublicNetwork {
             require(addresses.isNotEmpty() && addresses.none { privateAddress(it) }) { "Alamat jaringan tidak diizinkan." }
         } }).build()
 
+    // Keep the socket idle timeout, but do not expire a healthy media transfer.
+    private val streaming = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
+    private val posters = client.newBuilder().cache(posterCache).build()
     companion object {
+        @Volatile private var disk: Cache? = null
+        @Synchronized fun posterCache(dir: java.io.File): Cache =
+            disk ?: Cache(java.io.File(dir, "public-posters-v1"), 48L * 1024 * 1024).also { disk = it }
+
         fun privateAddress(ip: InetAddress): Boolean {
             if (ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress || ip.isMulticastAddress) return true
             val bytes = ip.address
@@ -39,7 +46,7 @@ class PublicNetwork {
             return u
         }
     }
-    fun fetch(value: String, method: String = "GET", headers: Map<String, String> = emptyMap(), body: String? = null, follow: Boolean = true): Response {
+    fun fetch(value: String, method: String = "GET", headers: Map<String, String> = emptyMap(), body: String? = null, follow: Boolean = true, media: Boolean = false, image: Boolean = false): Response {
         require(method in setOf("GET", "HEAD", "POST"))
         var target = url(value)
         if (method == "POST") {
@@ -55,7 +62,22 @@ class PublicNetwork {
             }
             if (b.build().header("Referer") == null && (target.host == "nimegami.id" || target.host.endsWith(".berkasdrive.com"))) b.header("Referer", "https://nimegami.id/")
             if (method == "POST") b.post(body.orEmpty().toRequestBody(null)) else b.method(method, null)
-            val response = client.newCall(b.build()).execute()
+            if (image) MediaPolicy.referer(target.host)?.let { b.header("Referer", it) }
+            val kc = media && target.host == "stream-stor.berkasdrive.com"
+            if (kc) {
+                b.header("Accept-Encoding", "identity")
+                b.header("Range", MediaPolicy.range(b.build().header("Range")))
+            }
+            val network = when { image -> posters; media -> streaming; else -> client }
+            val request = b.build()
+            val response = if (kc) {
+                var result = network.newCall(request).execute()
+                if (result.code in setOf(502, 503, 504)) {
+                    result.close()
+                    result = network.newCall(request).execute()
+                }
+                result
+            } else network.newCall(request).execute()
             if (follow && response.code in setOf(301, 302, 303, 307, 308)) {
                 val next = response.header("Location")?.let { target.resolve(it) }
                 response.close()
@@ -65,10 +87,13 @@ class PublicNetwork {
         }
         error("Terlalu banyak pengalihan sumber.")
     }
-    fun resource(value: String, method: String, headers: Map<String, String>, metadata: Boolean, follow: Boolean = true): WebResourceResponse {
-        val r = fetch(value, method, headers, follow = follow)
+    fun resource(value: String, method: String, headers: Map<String, String>, metadata: Boolean, follow: Boolean = true, image: Boolean = false): WebResourceResponse {
+        val r = fetch(value, method, headers, follow = follow, media = !metadata && !image, image = image)
         val mime = r.header("Content-Type").orEmpty().substringBefore(';').ifBlank { "application/octet-stream" }
         val safeHeaders = mutableMapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff", "Content-Security-Policy" to "sandbox; default-src 'none'")
+        if (image && r.isSuccessful && mime.startsWith("image/") && !r.cacheControl.noStore && !r.cacheControl.noCache) {
+            safeHeaders["Cache-Control"] = "private, max-age=" + r.cacheControl.maxAgeSeconds.coerceIn(0, 3600)
+        }
         if (metadata) {
             safeHeaders["X-Aznime-Status"] = r.code.toString(); safeHeaders["X-Aznime-Url"] = r.request.url.toString(); safeHeaders["X-Aznime-Content-Type"] = r.header("Content-Type").orEmpty()
             r.header("Location")?.let { safeHeaders["Location"] = it }
@@ -78,7 +103,7 @@ class PublicNetwork {
         }
         if (!metadata && (mime.contains("mpegurl") || r.request.url.encodedPath.endsWith(".m3u8"))) {
             val content = r.body?.string().orEmpty(); r.close(); require(content.length <= 2_000_000)
-            fun proxy(uri: String): String = "/api/video?u=" + java.net.URLEncoder.encode(r.request.url.resolve(uri).toString(), "UTF-8") + "&referer=" + java.net.URLEncoder.encode(headers["Referer"].orEmpty(), "UTF-8")
+            fun proxy(uri: String): String = "/api/video?u=" + java.net.URLEncoder.encode(r.request.url.resolve(uri).toString(), "UTF-8") + (headers["Referer"]?.let { "&referer=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
             val playlist = content.lineSequence().joinToString("\n") { line ->
                 if (line.isBlank()) line else if (line.startsWith('#')) Regex("URI=\"([^\"]+)\"").replace(line) { "URI=\"${proxy(it.groupValues[1])}\"" } else proxy(line.trim())
             }

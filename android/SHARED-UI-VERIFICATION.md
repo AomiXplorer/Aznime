@@ -32,3 +32,11 @@ Additional integration fixes preserve the web favorite-delete query contract, ba
 [GitHub CI](https://github.com/AomiXplorer/Aznime/actions/runs/49286383888) passed for 4c1c8a40. The signed local release build used the same Git tree (adde6926b4a61312d7638a30567a5b98cd9cd247). apksigner verified the permanent certificate. Package com.aznime.app, version code 1000002, 28 production routes. APK SHA-256: 0773e0099cd023658dff8adacb19037479ffb532bcb1d3f38dc086e43d8e3d08.
 
 The production backend at ca3aed38 allows larger authenticated legacy sync requests on the history sync endpoint only. Verify history before replacing a legacy installation. The preview is excluded from stable update prompts. Device testing and Firebase steps above still apply.
+
+## Android 1.0.3
+
+- Owner broadcast commands in a private Telegram admin conversation: /appnotify, /appnotify enabled on, /appnotify announcements on, /appnotify announce <message>, /appnotify update <message>. The last command sends a message. Only a newer stable GitHub release with a valid APK triggers a mandatory update in this client. Prereleases and drafts are ignored.
+- APK users opt in under profile notification settings. When FCM credentials are absent, Android checks for the 20 latest owner announcements/updates from the previous 24 hours when enabling notifications, starting the app, opening the inbox and via a 30-minute periodic job (timing depends on Android). Reopen the app after reboot. The web UI does not receive or display these broadcasts. No live user broadcast was sent in testing.
+- Backend test suite: 166 passed. Production inbox without credentials returned 401. The public config endpoint returned 200 with pushConfigured false.
+- Mobile Chromium 390px: four real Webtoon features, decoded first poster, loaded home and Yasei episode 1 with player navigation, settings and credits. No horizontal overflow on these routes. The developer harness uses unauthenticated state.
+- Yasei episode 1: sequential BerkasDrive range reads at offsets 0, 4194304 and 8388608 returned matching 206 responses of 4194304 bytes each on 360p and 720p. Device playback, rotation, animation frame rate, update installation, and notification delivery still need Android verification.

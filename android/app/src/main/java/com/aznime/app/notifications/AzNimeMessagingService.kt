@@ -103,11 +103,14 @@ class AzNimeMessagingService : FirebaseMessagingService() {
                     category,
                     System.currentTimeMillis(),
                 )
-            if (app.store.addInbox(item)) show(item)
+            val owner = s.user?.id ?: return@launch
+            if (app.store.addInbox(item, owner) && app.store.token == s.token) show(item)
         }
     }
 
-    private fun show(item: InboxItem) {
+}
+
+internal fun Context.show(item: InboxItem) {
         if (
             Build.VERSION.SDK_INT >= 33 &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -146,4 +149,3 @@ class AzNimeMessagingService : FirebaseMessagingService() {
                 .build()
         NotificationManagerCompat.from(this).notify(item.id.hashCode(), notification)
     }
-}

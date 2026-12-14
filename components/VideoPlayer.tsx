@@ -44,6 +44,7 @@ interface VideoPlayerProps {
   poster?: string | null;
   totalEpisodes?: number;
   standalone?: boolean;
+  mobileControls?: boolean;
   malzSearch?: {
     animeId: string;
     perPage: number;
@@ -225,6 +226,7 @@ export function VideoPlayer({
   totalEpisodes,
   malzSearch,
   standalone = false,
+  mobileControls = false,
 }: VideoPlayerProps) {
   const pathname = usePathname();
 
@@ -296,6 +298,7 @@ export function VideoPlayer({
   const manualRef = useRef(false);
   const triedRef = useRef<Set<number>>(new Set());
   const stageRef = useRef<HTMLDivElement>(null);
+  const retried = useRef(new Set<string>());
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<HlsType | null>(null);
   const qualityResumeRef = useRef<PlaybackSnapshot | null>(null);
@@ -692,9 +695,20 @@ export function VideoPlayer({
                     playsInline
                     preload="metadata"
                     onLoadedMetadata={() => setIsLoading(false)}
-                    onLoadedData={() => setIsLoading(false)}
+                    onLoadedData={() => {
+                      setIsLoading(false);
+                      setNotice(value => value === 'Koneksi terputus. Menyambungkan kembali…' ? null : value);
+                    }}
                     onCanPlay={() => setIsLoading(false)}
-                    onError={() => {
+                    onError={({currentTarget: media}) => {
+                      const source = activeServer.url;
+                      if (mobileControls && activeBerkasDrive && source && media.error?.code === 2 && !retried.current.has(source)) {
+                        retried.current.add(source);
+                        qualityResumeRef.current = { time: media.currentTime, paused: false, rate: media.playbackRate };
+                        setNotice('Koneksi terputus. Menyambungkan kembali…');
+                        setReloadKey(key => key + 1);
+                        return;
+                      }
                       setIsLoading(false);
                       if (selectedIdx !== null) {
                         setServerErrors((prev) => new Set(prev).add(selectedIdx));
@@ -715,6 +729,7 @@ export function VideoPlayer({
                     onToggleFullscreen={() => void toggleFullscreen()}
                     next={nextTarget}
                     prev={prevTarget}
+                    showPrevious={mobileControls}
                     quality={quality}
                     storageKey={pathname || title}
                   />
@@ -764,6 +779,12 @@ export function VideoPlayer({
                 </>
               ) : null}
 
+              {mobileControls && activeServer && !isDirect(activeServer) && !mediaError && (prevTarget || nextTarget) ? (
+                <nav aria-label="Pindah episode" className="absolute left-2 top-2 z-10 flex gap-1">
+                  {prevTarget && <Link href={prevTarget.href} aria-label="Episode sebelumnya" className="grid size-11 place-items-center rounded-full bg-black/65 text-white"><ChevronLeft /></Link>}
+                  {nextTarget && <Link href={nextTarget.href} aria-label="Episode berikutnya" className="grid size-11 place-items-center rounded-full bg-black/65 text-white"><ChevronRight /></Link>}
+                </nav>
+              ) : null}
               {copyState !== 'idle' ? (
                 <div
                   role="status"

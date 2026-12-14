@@ -28,6 +28,8 @@ interface AccountApi {
     @HTTP(method = "DELETE", path = "api/mobile/v1/favorites", hasBody = true)
     suspend fun unfavorite(@Body body: Map<String, String>): Ok
 
+    @GET("api/mobile/v1/notifications/preferences?inbox=1") suspend fun broadcasts(): List<InboxItem>
+
     @GET("api/mobile/v1/notifications/preferences") suspend fun preferences(): PushPreferences
 
     @POST("api/mobile/v1/notifications/preferences")

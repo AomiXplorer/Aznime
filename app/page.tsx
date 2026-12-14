@@ -30,6 +30,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
 }
 
 export default async function HomePage() {
+  const secondary = Promise.all([
+    getKomikFeed(14), getWebtoonFeed(14), getFilmFeedSafe(14),
+  ]).catch(() => null);
   const [homeRes, ongoingRes, poolRes, indexRes] = await Promise.allSettled([
     getHome(1),
     getOngoing(1),
@@ -63,19 +66,11 @@ export default async function HomePage() {
 
   /* Peringkat ini harus selalu berasal dari arsip Malz. Jika upstream sedang
      tidak tersedia, sembunyikan daftar daripada menggantinya dengan Hidori. */
-  const [komikFeed, webtoonFeed, filmFeed] = await Promise.all([
-    getKomikFeed(14),
-    getWebtoonFeed(14),
-    /* Sumber film punya riwayat mati (502 dari Cloudflare). Kalau begitu,
-       barisnya cukup tidak tampil dan halaman depan tidak ikut gagal. */
-    getFilmFeedSafe(14),
+  const [feeds, popular] = await Promise.all([
+    secondary,
+    getMalzPopularRanking(5, hidoriIndex).catch(() => ({trending: [], favorite: [], mostViewed: []})),
   ]);
-
-  const popular = await getMalzPopularRanking(5, hidoriIndex).catch(() => ({
-    trending: [],
-    favorite: [],
-    mostViewed: [],
-  }));
+  const [komikFeed, webtoonFeed, filmFeed] = feeds ?? [{items: []}, {items: []}, {items: []}];
 
   const ongoingWithArchive = withoutAdult(
     mergeAnimeCards(ongoing, archiveByStatus(archive, 'Ongoing', 8), hidoriIndex)

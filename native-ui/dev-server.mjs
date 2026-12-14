@@ -39,7 +39,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(['/api/img','/api/video','/api/manhwa-page'].includes(url.pathname)){
    const u=url.searchParams.get('u')||url.searchParams.get('url');if(!u)return json(res,{error:'No source'},404);
-   const r=await upstream(u);res.writeHead(r.status,{'Content-Type':r.headers.get('content-type')||'application/octet-stream'});res.end(Buffer.from(await r.arrayBuffer()));return;
+   const r=await upstream(u, target(u).hostname==="webtoon-phinf.pstatic.net" ? {headers:{Referer:"https://m.webtoons.com/"}} : {});res.writeHead(r.status,{'Content-Type':r.headers.get('content-type')||'application/octet-stream'});res.end(Buffer.from(await r.arrayBuffer()));return;
   }
   const file=decodeURIComponent(url.pathname).slice(1)||'index.html';if(file.includes('..'))throw Error('Invalid path');
   const content=await fs.readFile(path.join(directory,file)).catch(()=>fs.readFile(path.join(directory,'public',file)));

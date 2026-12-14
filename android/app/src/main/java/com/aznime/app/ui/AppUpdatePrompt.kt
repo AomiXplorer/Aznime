@@ -16,7 +16,7 @@ fun AppUpdatePrompt(client: OkHttpClient) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var release by remember { mutableStateOf<AppRelease?>(null) }
-    var dismissed by remember { mutableStateOf<String?>(null) }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch {
             try { release = withContext(Dispatchers.IO) { checker.check(BuildConfig.VERSION_NAME) } }
@@ -24,12 +24,12 @@ fun AppUpdatePrompt(client: OkHttpClient) {
             catch (_: Exception) { /* Offline/rate limiting must not block the app. */ }
         }
     }
-    release?.takeIf { it.version != dismissed }?.let { update ->
-        AlertDialog(onDismissRequest = { dismissed = update.version },
-            title = { Text("Pembaruan AzNime tersedia") },
+    release?.let { update ->
+        AlertDialog(onDismissRequest = {},
+            title = { Text("Perbarui AzNime untuk melanjutkan") },
             text = { Text("Versi ${update.version} sudah dirilis.\n\n" + update.notes.ifBlank { "Unduh APK terbaru dari GitHub resmi AzNime." }) },
             confirmButton = { TextButton(onClick = { openWeb(context, update.url) }) { Text("Update sekarang") } },
-            dismissButton = { TextButton(onClick = { dismissed = update.version }) { Text("Nanti") } },
+
             containerColor = Surface)
     }
 }
