@@ -45,6 +45,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val inbox = MutableStateFlow<List<InboxItem>>(emptyList())
     val loginState = MutableStateFlow(Loadable<Unit>())
     val notice = MutableStateFlow<String?>(null)
+    init {
+        settings.map { it.user?.id }.distinctUntilChanged().onEach {
+            history.value = Loadable()
+            favorites.value = Loadable()
+            inbox.value = emptyList()
+        }.launchIn(viewModelScope)
+    }
+
     private var searchJob: Job? = null
     private var catalogJob: Job? = null
     private var detailJob: Job? = null
@@ -257,7 +265,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 store.session(s)
                 settings.first { it.user?.id == s.user.id }
                 try {
-                    store.history(repo.api.sync(HistoryFeed(guest)).items)
+                    val pending = (guest + store.history(s.user.id)).sortedByDescending { it.updatedAt }.distinctBy { it.animeId }.take(100)
+                    // Keep unsynced records under the verified owner before trying the network.
+                    store.history(pending, s.user.id)
+                    store.history(repo.syncHistory(pending, s.user.id), s.user.id)
                 } catch (_: Exception) {
                     notice.value = "Sudah masuk. Sinkronisasi riwayat akan dicoba lagi."
                 }

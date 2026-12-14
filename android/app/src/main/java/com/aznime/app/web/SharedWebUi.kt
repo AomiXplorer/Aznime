@@ -162,7 +162,7 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
         val base = BuildConfig.API_BASE_URL.trimEnd('/') + "/api/mobile/v1/" + route
         val query = path.getQueryParameter("animeId")?.takeIf { it.isNotBlank() && it.length <= 200 }
         val b = Request.Builder().url(base + if (query != null && route == "history" && method == "DELETE") "?animeId=" + Uri.encode(query) else "")
-        val text = data["body"]?.takeUnless { it.isJsonNull }?.asString ?: "{}"; require(text.length <= 32768)
+        val text = if (route == "favorites" && method == "DELETE" && query != null) gson.toJson(mapOf("animeId" to query)) else data["body"]?.takeUnless { it.isJsonNull }?.asString ?: "{}"; require(text.length <= 32768)
         if (method == "GET") b.get() else b.method(method, text.toRequestBody("application/json".toMediaType()))
         val result = vm.repo.http.newCall(b.build()).execute().use { r ->
             val body = r.body?.string().orEmpty(); require(body.length <= 2_000_000)

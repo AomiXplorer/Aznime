@@ -124,18 +124,18 @@ class LocalStore(context: Context, scope: CoroutineScope) {
 
     private fun owner() = settings.value.user?.id ?: "guest"
 
-    suspend fun history(): List<History> {
+    suspend fun history(ownerId: String = owner()): List<History> {
         val raw =
-            data.data.first()[stringPreferencesKey("history:" + owner())] ?: return emptyList()
+            data.data.first()[stringPreferencesKey("history:" + ownerId)] ?: return emptyList()
         return runCatching {
                 gson.fromJson<List<History>>(raw, object : TypeToken<List<History>>() {}.type)
             }
             .getOrDefault(emptyList())
     }
 
-    suspend fun history(items: List<History>) {
+    suspend fun history(items: List<History>, ownerId: String = owner()) {
         data.edit {
-            it[stringPreferencesKey("history:" + owner())] =
+            it[stringPreferencesKey("history:" + ownerId)] =
                 gson.toJson(
                     items
                         .distinctBy { e -> e.animeId }

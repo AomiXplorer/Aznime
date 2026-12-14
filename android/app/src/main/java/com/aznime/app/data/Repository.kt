@@ -6,6 +6,8 @@ import com.google.gson.Gson
 import java.io.*
 import java.util.concurrent.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -123,11 +125,30 @@ class Repository(cacheDir: File, val store: LocalStore) {
             } catch (_: Exception) {}
     }
 
+    suspend fun syncHistory(items: List<History>, expectedOwner: String? = store.settings.value.user?.id): List<History> {
+        val session = store.token
+        fun checkOwner() {
+            if (session == null || expectedOwner == null || store.token != session || store.settings.value.user?.id != expectedOwner)
+                throw CancellationException("Akun berubah saat sinkronisasi.")
+        }
+        checkOwner()
+        val batches = withContext(Dispatchers.Default) { historyBatches(items) }
+        var result = if (batches.isEmpty()) api.history().items else emptyList()
+        checkOwner()
+        for (batch in batches) {
+            checkOwner()
+            result = api.sync(HistoryFeed(batch)).items
+            checkOwner()
+        }
+        return result
+    }
+
     suspend fun history(): List<History> {
-        val local = store.history()
+        val owner = store.settings.value.user?.id
+        val local = store.history(owner ?: "guest")
         if (store.token == null) return local
-        val result = api.sync(HistoryFeed(local)).items
-        store.history(result)
+        val result = syncHistory(local, owner)
+        store.history(result, owner ?: "guest")
         return result
     }
 
