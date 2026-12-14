@@ -132,3 +132,19 @@ test('owner broadcasts require private administrator chat', async () => {
     assert.match(await mobileTelegramCommand('/appnotify announce test', 123, privateChat, admin) || '', /pribadi admin/);
   }
 });
+
+test('APK maintenance commands are private, admin only and distinct from web maintenance', async () => {
+  const { mobileTelegramCommand } = await import('./telegram');
+  const { appMaintenanceCommand } = await import('./maintenance');
+  for (const [privateChat, admin] of [[false,true],[true,false]]) {
+    assert.match(await mobileTelegramCommand('/appmaintenance on', 1, privateChat, admin) || '', /pribadi admin/);
+  }
+  let state = {enabled:false,message:''};
+  const apply = async (value?: typeof state) => state = value || state;
+  await appMaintenanceCommand(['on','Server','sibuk'], apply);
+  assert.deepEqual(state, {enabled:true,message:'Server sibuk'});
+  await appMaintenanceCommand(['off','invalid'], apply);
+  assert.equal(state.enabled,true);
+  await appMaintenanceCommand(['off'], apply);
+  assert.deepEqual(state,{enabled:false,message:''});
+});

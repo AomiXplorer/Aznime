@@ -1,3 +1,4 @@
+import { appMaintenance } from '@/lib/mobile/maintenance';
 import { NextRequest } from 'next/server';
 import { GET as catalogApi } from '@/app/api/anime/route';
 import { GET as searchApi } from '@/app/api/search/route';
@@ -106,6 +107,7 @@ async function handle(r: NextRequest, c: Context) {
       } catch {}
       return jsonResponse({
         apiVersion: 1,
+        maintenance: await appMaintenance().catch(() => null),
         googleClientId: (process.env.MOBILE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID)?.trim() || null,
         firebase,
         pushConfigured: firebaseConfigured(),
