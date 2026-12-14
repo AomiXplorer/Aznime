@@ -42,7 +42,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 type Context = { params: Promise<{ path: string[] }> };
-async function body(r: Request): Promise<Record<string, unknown>> {
+async function body(r: Request, maxBytes = 32768): Promise<Record<string, unknown>> {
   if (!r.body) throw new MobileError(400, 'JSON wajib diisi.');
   const reader = r.body.getReader(),
     chunks: Uint8Array[] = [];
@@ -51,7 +51,7 @@ async function body(r: Request): Promise<Record<string, unknown>> {
     const n = await reader.read();
     if (n.done) break;
     size += n.value.byteLength;
-    if (size > 32768) {
+    if (size > maxBytes) {
       await reader.cancel();
       throw new MobileError(413, 'Permintaan terlalu besar.');
     }
@@ -160,7 +160,9 @@ async function handle(r: NextRequest, c: Context) {
       }
     }
     if (m === 'POST' && path === 'history/sync') {
-      const d = await body(r);
+      // Old signed previews send up to 100 full records in one request. This
+      // larger bound applies only after authentication; count/field limits stay below.
+      const d = await body(r, 1024 * 1024);
       if (!Array.isArray(d.items) || d.items.length > 100)
         throw new MobileError(422, 'History tidak valid.');
       return jsonResponse(await syncHistory(user.id, d.items));
