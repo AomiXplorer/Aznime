@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val notice by vm.notice.collectAsStateWithLifecycle()
+    LaunchedEffect(notice) { notice?.let { snackbar.showSnackbar(it); vm.notice.value = null } }
     var splash by remember { mutableStateOf(true) }
     var player by remember { mutableStateOf<String?>(null) }
     var returnPath by remember { mutableStateOf<String?>(null) }
@@ -80,7 +83,7 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
                             navigationIcon = { IconButton(onClick = { if (inbox) inbox = false else extras = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
                             actions = { if (!inbox) IconButton(onClick = { inbox = true }) { Icon(Icons.Default.NotificationsNone, "Kotak masuk") } })
                     }) { padding -> Box(Modifier.fillMaxSize().padding(padding)) {
-                        if (inbox) InboxScreen(vm) { player = it.takeIf { p -> p.startsWith("/watch/") }?.substringAfterLast('/'); extras = false }
+                        if (inbox) InboxScreen(vm) { returnPath = it; extras = false; inbox = false }
                         else NotificationSettings(vm)
                     } }
                 }
@@ -98,6 +101,7 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
                 }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 64.dp))
     }
 }
 

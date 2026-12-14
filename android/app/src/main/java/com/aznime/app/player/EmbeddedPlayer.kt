@@ -22,7 +22,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aznime.app.data.VideoServer
 
 /** Public embeds have no JS bridge, account headers, file access or external navigation. */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 private class PlayerFrame(
     context: Context,
     private val source: VideoServer,
@@ -40,6 +40,8 @@ private class PlayerFrame(
         browser.setBackgroundColor(android.graphics.Color.BLACK)
         browser.settings.apply {
             javaScriptEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = false
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false

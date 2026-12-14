@@ -38,7 +38,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 private const val LOCAL = "https://appassets.androidplatform.net"
 
 /** Local website assets, an origin-scoped main-frame bridge, and isolated public HTTP. */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 private class SiteFrame(context: Context, private val vm: MainViewModel, private val scope: CoroutineScope,
     private val nativePlayer: (String) -> Unit, private val extras: () -> Unit) : FrameLayout(context) {
     val browser = WebView(context)
@@ -63,12 +63,12 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
         setBackgroundColor(android.graphics.Color.BLACK); addView(browser, LayoutParams(-1, -1))
         browser.setBackgroundColor(android.graphics.Color.BLACK)
         browser.settings.apply {
-            javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false
+            javaScriptEnabled = true; useWideViewPort = true; loadWithOverviewMode = false; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; safeBrowsingEnabled = true
             javaScriptCanOpenWindowsAutomatically = false; setSupportMultipleWindows(true)
             mediaPlaybackRequiresUserGesture = true; setGeolocationEnabled(false)
         }
-        check(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { "Perbarui Android System WebView melalui Play Store." }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
         WebViewCompat.addWebMessageListener(browser, "AznimeNative", setOf(LOCAL)) { _, message, origin, mainFrame, reply ->
             if (mainFrame && origin.toString().trimEnd('/') == LOCAL && browser.url?.substringBefore('#') == "$LOCAL/index.html") {
                 val raw = message.data.orEmpty()
@@ -83,9 +83,10 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
                         answer.add("value", gson.toJsonTree(value))
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { answer.addProperty("error", "Permintaan belum bisa diselesaikan. Coba lagi.") }
-                    answer.addProperty("id", id); reply.postMessage(answer.toString())
+                    answer.addProperty("id", id); if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) reply.postMessage(answer.toString())
                 }
             }
+        }
         }
         browser.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame

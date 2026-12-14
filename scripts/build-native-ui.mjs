@@ -113,6 +113,7 @@ function plugin(worker) {
       if (file.endsWith('/lib/nimegami.ts')) {
         source = source.replace("import { EnvHttpProxyAgent } from 'undici';", '').replace(/let berkasDriveAgent:[\s\S]*?\n}\n/, '').replace(/\.\.\.\(berkasDrive \? \{ dispatcher: berkasDriveDispatcher\(\) \} : \{\}\),/, '');
       }
+      if (!worker && file.endsWith('/components/VideoPlayer.tsx')) source = source.replaceAll('window.location.href', "('https://aznime.com'+(window.location.hash.slice(1)||'/'))");
       if (file.endsWith('/lib/anilist.ts')) source = source.replace("import { createHash } from 'node:crypto';", '').replace("createHash('sha1').update(cacheKey).digest('hex')", 'encodeURIComponent(cacheKey)');
       if (!worker && exportsByFile.has(file)) {
         const functions = asyncExports(source, file);

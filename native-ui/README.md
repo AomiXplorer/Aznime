@@ -17,3 +17,5 @@ Android System WebView/Chrome 111+ is required by the website's Tailwind 4/CSS b
 `node scripts/build-native-ui.mjs --dev --out /absolute/temporary/site-qa` creates a separate desktop verification bundle. Start `native-ui/dev-server.mjs` with `AZNIME_UI_DIRECTORY` pointing there. It binds only to loopback and fetches actual public upstreams. The account check calls the real unauthenticated backend; it does not provide a test login or account data. This harness is not packaged in the APK. Gradle rejects absent assets and bundles built with `--dev`.
 
 Check types with `node node_modules/typescript/bin/tsc -p native-ui/tsconfig.json`. Check website types separately with `npm run lint`. Public third-party source failures remain real failures; they are not replaced with fabricated data.
+
+Known transport limitation: the repository's film provider defaults to a cleartext HTTP IP address. The app does not relax its HTTPS policy for it; that source needs a valid HTTPS endpoint before film availability can match a working server-side HTTP integration. No certificate validation is bypassed.
