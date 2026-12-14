@@ -280,3 +280,23 @@ export async function deliverPushQueue() {
     );
   return { sent, failed };
 }
+
+/** APK-only fallback for owner broadcasts. Never expose other accounts or delivery tokens. */
+export async function mobileInbox(userId: string) {
+  const [result, settings] = await Promise.all([
+    database().from('aznime_push_preferences').select('enabled,announcements,updates').eq('user_id',userId).maybeSingle(),
+    pushSettings(),
+  ]);
+  check(result.error);
+  const prefs = result.data;
+  if (!prefs?.enabled || !settings?.enabled) return [];
+  const categories = (['announcements', 'updates'] as const).filter(k => settings[k] && prefs[k]);
+  if (!categories.length) return [];
+  const { data, error } = await database().from('aznime_push_events')
+    .select('id,category,title,body,path,created_at')
+    .in('category', categories)
+    .gte('created_at', new Date(Date.now() - 86400000).toISOString())
+    .order('created_at', { ascending: false }).limit(20);
+  check(error);
+  return (data ?? []).map(({created_at, ...event}) => ({...event, receivedAt: Date.parse(created_at)}));
+}

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   consumeTelegramLink,
   deliverPushQueue,
@@ -13,6 +14,7 @@ export async function mobileTelegramCommand(
   id: number,
   privateChat: boolean,
   admin: boolean,
+  messageId?: number,
 ): Promise<string | null> {
   const [command, ...args] = text.trim().split(/\s+/),
     cmd = command?.split('@')[0].toLowerCase();
@@ -45,20 +47,24 @@ export async function mobileTelegramCommand(
     ].join('\n');
   }
   if (cmd === '/appnotify') {
-    if (!admin) return 'Perintah ini hanya untuk admin.';
+    if (!admin || !privateChat) return 'Gunakan chat pribadi admin.';
     const key = args[0],
       value = args[1];
     if (key === 'announce' || key === 'update') {
-      if (!firebaseConfigured()) return 'Firebase FCM belum dikonfigurasi. Pesan belum dikirim.';
+      const category = key === 'update' ? 'updates' : 'announcements';
+      const settings = await pushSettings();
+      if (!settings?.enabled || !settings[category]) return 'Kategori ini dinonaktifkan. Pesan tidak dibuat.';
       const body = args.slice(1).join(' ');
-      if (!body) return `/appnotify ${key} Isi pesan`;
+      if (!body || body.length > 500) return `/appnotify ${key} Isi pesan`;
       const queued = await enqueuePush({
-          category: key === 'update' ? 'updates' : 'announcements',
+          id: messageId ? 'broadcast-' + createHash('sha256').update(id + ':' + messageId).digest('hex') : undefined,
+          category,
           title: key === 'update' ? 'Pembaruan AzNime' : 'Pengumuman AzNime',
           body,
           path: '/',
-        }),
-        result = await deliverPushQueue();
+        });
+      if (!firebaseConfigured()) return 'Pengumuman tersedia di APK selama 24 jam. Sinkronisasi berkala aktif, push instan FCM belum aktif.';
+      const result = await deliverPushQueue();
       return `Antrean: ${queued} perangkat. Terkirim: ${result.sent}. Belum terkirim: ${result.failed}. Scheduler melanjutkan antrean.`;
     }
     if (key) {
@@ -72,6 +78,7 @@ export async function mobileTelegramCommand(
     return JSON.stringify({
       ...(await pushSettings()),
       fcm: firebaseConfigured() ? 'terkonfigurasi' : 'belum dikonfigurasi',
+      inbox: 'APK 1.0.3+, sinkronisasi berkala',
     });
   }
   return null;

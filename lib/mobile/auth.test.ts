@@ -177,3 +177,9 @@ test('older APKs can sync a full history above 32 KiB while authentication and s
   const unauth=await mobilePost(new NextRequest('https://example.test/api/mobile/v1/history/sync',{method:'POST',body:payload}),{params:Promise.resolve({path:['history','sync']})});
   assert.equal(unauth.status,401);
 });
+
+test('broadcast inbox requires a mobile bearer session', async () => {
+  const path = ['notifications','preferences'];
+  const response = await mobileGet(new NextRequest('https://aznime.com/api/mobile/v1/notifications/preferences?inbox=1'), { params: Promise.resolve({ path }) });
+  assert.equal(response.status, 401);
+});
