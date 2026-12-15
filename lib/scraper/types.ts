@@ -199,7 +199,7 @@ export interface AnimeDetail {
   recommendations: AnimeCardItem[];
 }
 
-export type MirrorServerType = 'iframe' | 'video' | 'hls' | 'unavailable';
+export type MirrorServerType = 'iframe' | 'video' | 'hls' | 'external' | 'unavailable';
 
 export interface MirrorServer {
   provider?: 'nimegami';

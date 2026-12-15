@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Check,
   Copy,
+  ExternalLink,
   Flag,
   Loader2,
   Maximize2,
@@ -383,7 +384,9 @@ export function VideoPlayer({
       return;
     }
 
-    setIsLoading(true);
+    /* Sumber yang hanya bisa dibuka di browser tidak pernah memuat di dalam
+       pemutar, jadi jangan biarkan penjaga "terlalu lama dimuat" memindahkannya. */
+    setIsLoading(activeServer.type !== 'external');
     if (!isDirect(activeServer)) return;
 
     const videoEl = videoRef.current;
@@ -464,7 +467,7 @@ export function VideoPlayer({
 
   // 3) Jika server terpilih macet, pindah otomatis.
   useEffect(() => {
-    if (!activeServer || !isLoading || manualRef.current) return;
+    if (!activeServer || !isLoading || manualRef.current || activeServer.type === 'external') return;
     const t = setTimeout(() => {
       if (selectedIdx !== null) {
         setServerErrors((prev) => new Set(prev).add(selectedIdx));
@@ -638,7 +641,8 @@ export function VideoPlayer({
     return { label: '', dot: '' };
   };
 
-  const showLoading = isLoading && Boolean(activeServer?.available && activeServer?.url) && !mediaError;
+  const externalServer = activeServer?.type === 'external' ? activeServer : null;
+  const showLoading = isLoading && !externalServer && Boolean(activeServer?.available && activeServer?.url) && !mediaError;
   const hasSource = Boolean(activeServer?.available && activeServer?.url);
 
   return (
@@ -734,6 +738,28 @@ export function VideoPlayer({
                     storageKey={pathname || title}
                   />
                 </>
+              ) : externalServer ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                  <Monitor className="size-6 text-zinc-400" aria-hidden="true" />
+                  <div>
+                    <p className="text-[13px] font-semibold text-zinc-100">
+                      {displayServerName(externalServer)} hanya bisa diputar di browser
+                    </p>
+                    <p className="mt-1 max-w-sm text-[12px] leading-relaxed text-zinc-400">
+                      Sumber ini menolak ditampilkan di dalam aplikasi. Buka di browser, atau pilih
+                      server lain di bawah.
+                    </p>
+                  </div>
+                  <a
+                    href={externalServer.url ?? undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-white px-3.5 text-[12.5px] font-semibold text-black transition-colors duration-150 hover:bg-white/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  >
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                    Buka di browser
+                  </a>
+                </div>
               ) : activeServer ? (
                 <iframe
                   key={`${activeServer.url}-${reloadKey}`}
@@ -833,11 +859,13 @@ export function VideoPlayer({
                     >
                       {!activeServer || !activeServer.available || !activeServer.url
                         ? 'Tidak tersedia'
-                        : mediaError || (selectedIdx !== null && serverErrors.has(selectedIdx))
-                          ? 'Gagal'
-                          : isLoading
-                            ? 'Menghubungkan'
-                            : 'Siap'}
+                        : externalServer
+                          ? 'Browser'
+                          : mediaError || (selectedIdx !== null && serverErrors.has(selectedIdx))
+                            ? 'Gagal'
+                            : isLoading
+                              ? 'Menghubungkan'
+                              : 'Siap'}
                     </span>
                   </div>
                 </div>
