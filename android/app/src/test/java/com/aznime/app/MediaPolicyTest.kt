@@ -30,6 +30,26 @@ class MediaPolicyTest {
                 assertFalse(MediaPolicy.canRelayPoster(invalid.toHttpUrl()))
         }
     }
+    @Test fun frameLockedEmbedsAreRecognised() {
+        /* Pemutar yang mengunci bingkai ke nimegami.id harus dikenali supaya
+           aplikasi bisa mengambil balasannya sendiri tanpa header itu. */
+        assertTrue(MediaPolicy.frameLocked("workers-anime.berkasdrive.com"))
+        assertTrue(MediaPolicy.frameLocked("desustream.net"))
+        assertTrue(MediaPolicy.frameLocked("WWW.Desustream.net"))
+        assertFalse(MediaPolicy.frameLocked("hianime-play.halahgan.com"))
+        assertFalse(MediaPolicy.frameLocked("stream-stor.berkasdrive.com"))
+        assertFalse(MediaPolicy.frameLocked("desustream.net.invalid"))
+    }
+    @Test fun embedHeadersDropFramingRules() {
+        val headers = MediaPolicy.embedHeaders("text/html")
+        assertEquals("text/html", headers["Content-Type"])
+        assertEquals("no-store", headers["Cache-Control"])
+        for (key in headers.keys) {
+            val name = key.lowercase()
+            assertFalse(name.contains("frame"))
+            assertFalse(name.contains("security-policy"))
+        }
+    }
     @Test fun posters() {
         assertEquals("https://m.webtoons.com/", MediaPolicy.referer("webtoon-phinf.pstatic.net"))
         assertNull(MediaPolicy.referer("webtoon-phinf.pstatic.net.invalid"))

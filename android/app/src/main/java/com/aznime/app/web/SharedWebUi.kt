@@ -97,6 +97,13 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val uri = request.url
+                /* Bingkai pemutar yang mengunci dirinya ke nimegami.id tetap
+                   ditampilkan di dalam pemutar: balasannya diambil aplikasi
+                   supaya header frame-ancestors tidak terbawa. */
+                if (uri.scheme == "https" && public.frameable(uri.host.orEmpty()) && !request.isForMainFrame &&
+                    request.requestHeaders.entries.any { it.key.equals("Sec-Fetch-Dest", true) && it.value in setOf("iframe", "frame", "embed", "object") }) {
+                    return runCatching { public.embedFrame(uri.toString()) }.getOrNull()
+                }
                 if (uri.scheme != "https" || uri.host != "appassets.androidplatform.net") return null
                 return try {
                     when (uri.path) {

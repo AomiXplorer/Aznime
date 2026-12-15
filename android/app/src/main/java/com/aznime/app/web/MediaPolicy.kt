@@ -3,6 +3,22 @@ package com.aznime.app.web
 import okhttp3.HttpUrl
 
 object MediaPolicy {
+    /**
+     * Host pemutar yang memasang CSP `frame-ancestors`/X-Frame-Options ke
+     * nimegami.id saja. Balasannya diambil aplikasi sendiri supaya header itu
+     * tidak ikut, sehingga pemutarnya tetap tampil di dalam pemutar utama.
+     */
+    private val frameLockedHosts = setOf("workers-anime.berkasdrive.com", "desustream.net")
+
+    fun frameLocked(host: String): Boolean = host.lowercase().removePrefix("www.") in frameLockedHosts
+
+    /** Header untuk bingkai pemutar: tanpa CSP, tanpa X-Frame-Options. */
+    fun embedHeaders(mime: String): Map<String, String> = mapOf(
+        "Content-Type" to mime,
+        "Cache-Control" to "no-store",
+        "X-Content-Type-Options" to "nosniff",
+    )
+
     private val posterHosts = setOf("nekopoi.care", "www.nekopoi.care", "mangasusuku.com", "www.mangasusuku.com")
 
     fun canRelayPoster(url: HttpUrl) = url.isHttps && url.host in posterHosts &&

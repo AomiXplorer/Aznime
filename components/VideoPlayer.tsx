@@ -314,6 +314,9 @@ export function VideoPlayer({
   const reportTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const activeServer = selectedIdx !== null ? effectiveServers[selectedIdx] || null : null;
+  /* Di APK sumber seperti ini tetap tampil di dalam pemutar (jaringan aplikasi
+     membuang header pembatas bingkainya); di situs hanya bisa lewat browser. */
+  const externalOnly = activeServer?.type === 'external' && !inApp;
   const fileQualities = useMemo(() => berkasDriveQualities(effectiveServers), [effectiveServers]);
   const activeBerkasDrive = Boolean(activeServer && isBerkasDriveVideo(activeServer));
 
@@ -393,7 +396,7 @@ export function VideoPlayer({
 
     /* Sumber yang hanya bisa dibuka di browser tidak pernah memuat di dalam
        pemutar, jadi jangan biarkan penjaga "terlalu lama dimuat" memindahkannya. */
-    setIsLoading(activeServer.type !== 'external');
+    setIsLoading(!externalOnly);
     if (!isDirect(activeServer)) return;
 
     const videoEl = videoRef.current;
@@ -474,7 +477,7 @@ export function VideoPlayer({
 
   // 3) Jika server terpilih macet, pindah otomatis.
   useEffect(() => {
-    if (!activeServer || !isLoading || manualRef.current || activeServer.type === 'external') return;
+    if (!activeServer || !isLoading || manualRef.current || externalOnly) return;
     const t = setTimeout(() => {
       if (selectedIdx !== null) {
         setServerErrors((prev) => new Set(prev).add(selectedIdx));
@@ -648,8 +651,7 @@ export function VideoPlayer({
     return { label: '', dot: '' };
   };
 
-  const externalServer = activeServer?.type === 'external' ? activeServer : null;
-  const showLoading = isLoading && !externalServer && Boolean(activeServer?.available && activeServer?.url) && !mediaError;
+  const showLoading = isLoading && !externalOnly && Boolean(activeServer?.available && activeServer?.url) && !mediaError;
   const hasSource = Boolean(activeServer?.available && activeServer?.url);
 
   return (
@@ -745,12 +747,12 @@ export function VideoPlayer({
                     storageKey={pathname || title}
                   />
                 </>
-              ) : externalServer ? (
+              ) : externalOnly ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
                   <Monitor className="size-6 text-zinc-400" aria-hidden="true" />
                   <div>
                     <p className="text-[13px] font-semibold text-zinc-100">
-                      {displayServerName(externalServer)} hanya bisa diputar di browser
+                      {displayServerName(activeServer)} hanya bisa diputar di browser
                     </p>
                     <p className="mt-1 max-w-sm text-[12px] leading-relaxed text-zinc-400">
                       Sumber ini menolak ditampilkan di dalam aplikasi. Buka di browser, atau pilih
@@ -760,9 +762,9 @@ export function VideoPlayer({
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     {inApp ? (
                       <a
-                        href={externalServer.url ?? undefined}
+                        href={activeServer?.url ?? undefined}
                         data-in-app="1"
-                        data-title={displayServerName(externalServer)}
+                        data-title={activeServer ? displayServerName(activeServer) : ''}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex h-9 items-center gap-1.5 rounded-md bg-white px-3.5 text-[12.5px] font-semibold text-black transition-colors duration-150 hover:bg-white/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
@@ -772,7 +774,7 @@ export function VideoPlayer({
                       </a>
                     ) : null}
                     <a
-                      href={externalServer.url ?? undefined}
+                      href={activeServer?.url ?? undefined}
                       target="_blank"
                       rel="noreferrer"
                       className={cn(
@@ -886,7 +888,7 @@ export function VideoPlayer({
                     >
                       {!activeServer || !activeServer.available || !activeServer.url
                         ? 'Tidak tersedia'
-                        : externalServer
+                        : externalOnly
                           ? 'Browser'
                           : mediaError || (selectedIdx !== null && serverErrors.has(selectedIdx))
                             ? 'Gagal'

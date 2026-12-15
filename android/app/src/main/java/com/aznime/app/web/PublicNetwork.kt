@@ -43,6 +43,8 @@ class PublicNetwork(posterCache: Cache) {
     /** Ukuran berkas yang sudah diketahui dari header Content-Range. */
     private val totals = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val warmLatches = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
+    /** Cookie per host pemutar pihak ketiga, hanya di memori. */
+    private val embedCookies = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, String>>()
     private val posterHeaders = mapOf("Cache-Control" to "private, max-age=${POSTER_TTL / 1000}", "X-Content-Type-Options" to "nosniff")
     companion object {
         private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
@@ -50,6 +52,7 @@ class PublicNetwork(posterCache: Cache) {
         private const val ACCEPT_LANGUAGE = "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
         private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
         private const val BERKAS_HOST = "stream-stor.berkasdrive.com"
+
         private const val TAIL_BYTES = 1024L * 1024
         private const val TAIL_TTL = 30L * 60 * 1000
         /** Batas tunggu pemanasan ekor yang sedang berjalan. */
@@ -82,6 +85,38 @@ class PublicNetwork(posterCache: Cache) {
             return u
         }
     }
+    fun frameable(host: String): Boolean = MediaPolicy.frameLocked(host)
+
+    /**
+     * Ambil halaman pemutar pihak ketiga untuk ditampilkan sebagai iframe.
+     * Cookie host itu disimpan di memori supaya rangkaian permintaan di dalam
+     * pemutarnya tetap satu sesi, dan header pembatas bingkai dibuang.
+     */
+    fun embedFrame(value: String): WebResourceResponse {
+        val target = url(value)
+        val jar = embedCookies.getOrPut(target.host) { java.util.concurrent.ConcurrentHashMap() }
+        val cookie = jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        val builder = Request.Builder().url(target)
+            .header("User-Agent", BROWSER_UA)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", ACCEPT_LANGUAGE)
+            .header("Referer", "https://nimegami.id/")
+            .header("Accept-Encoding", "identity")
+        if (cookie.isNotEmpty()) builder.header("Cookie", cookie)
+        val response = streaming.newCall(builder.get().build()).execute()
+        response.headers("Set-Cookie").forEach { raw ->
+            val pair = raw.substringBefore(';')
+            val name = pair.substringBefore('=', "").trim()
+            if (name.isNotEmpty()) jar[name] = pair.substringAfter('=', "").trim()
+        }
+        val mime = (response.header("Content-Type") ?: "text/html; charset=utf-8").substringBefore(';').ifBlank { "text/html" }
+        val body = response.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
+        val bounded = object : FilterInputStream(body) {
+            override fun close() { super.close(); response.close() }
+        }
+        return WebResourceResponse(mime, "UTF-8", response.code.coerceIn(100, 599), "OK", MediaPolicy.embedHeaders(mime), bounded)
+    }
+
     fun fetch(value: String, method: String = "GET", headers: Map<String, String> = emptyMap(), body: String? = null, follow: Boolean = true, media: Boolean = false, image: Boolean = false): Response {
         require(method in setOf("GET", "HEAD", "POST"))
         var target = url(value)
