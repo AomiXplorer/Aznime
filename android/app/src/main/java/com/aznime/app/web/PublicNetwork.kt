@@ -37,6 +37,7 @@ class PublicNetwork(posterCache: Cache) {
         private const val POSTER_TTL = 7L * 24 * 60 * 60 * 1000
         private const val MAX_POSTER = 4 * 1024 * 1024
         private const val RELAY_ONLY_WINDOW = 30L * 60 * 1000
+        private val RELAY_HOSTS = listOf("relay.aznime.com", "aznime.com")
         @Volatile private var disk: Cache? = null
         @Synchronized fun posterCache(dir: java.io.File): Cache =
             disk ?: Cache(java.io.File(dir, "public-posters-v1"), 48L * 1024 * 1024).also { disk = it }
@@ -123,22 +124,15 @@ class PublicNetwork(posterCache: Cache) {
     private fun poster(value: String, headers: Map<String, String>): Response {
         val target = url(value)
         if (!MediaPolicy.canRelayPoster(target)) return fetch(value, headers = headers, image = true)
-        /* Poster /hentai dan /manhwa18 berasal dari host yang duduk di belakang
-           Cloudflare dan diblokir ISP Indonesia di tingkat DNS. Rute relay
-           mengambilnya dari server aznime.com (320 px WebP, di-cache CDN), jadi
-           host sumbernya tidak pernah disentuh perangkat. Rute sumber langsung
-           tetap dicoba sebagai cadangan. */
         val relayFirst = (directWins[target.host] ?: 0L) <= System.currentTimeMillis()
-        val routes = if (relayFirst) listOf(true to ::relay, false to ::directPoster)
-                     else listOf(false to ::directPoster, true to ::relay)
+        val direct: () -> Response = { directPoster(target, value, headers) }
+        val relays: List<() -> Response> = RELAY_HOSTS.map { host -> { relay(host, target) } }
+        val routes: List<Pair<Boolean, () -> Response>> =
+            if (relayFirst) relays.map { true to it } + (false to direct)
+            else listOf(false to direct) + relays.map { true to it }
         var last: Exception? = null
         for ((isRelay, route) in routes) {
-            /* Setiap kegagalan harus berhenti di sini. Dulu hanya IOException yang
-               ditangkap, padahal blokir ISP dan pemeriksaan alamat melempar
-               IllegalArgumentException; pengecualian itu lolos dan rute relay
-               tidak pernah dicoba, sehingga kartu tampil tanpa poster. */
-            val response = try { route(target, value, headers) } catch (e: Exception) { last = e; null }
-            if (response == null) continue
+            val response = try { route() } catch (e: Exception) { last = e; null } ?: continue
             if (response.isSuccessful && response.header("Content-Type").orEmpty().startsWith("image/")) {
                 if (isRelay) directWins.remove(target.host)
                 else if (relayFirst) directWins[target.host] = System.currentTimeMillis() + RELAY_ONLY_WINDOW
@@ -153,16 +147,14 @@ class PublicNetwork(posterCache: Cache) {
     private fun directPoster(target: HttpUrl, value: String, headers: Map<String, String>): Response =
         fetch(value, headers = headers, image = true)
 
-    private fun relay(target: HttpUrl, value: String, headers: Map<String, String>): Response {
-        // Fixed public image route only. No cookies, API token, user headers or redirect following.
-        val relay = HttpUrl.Builder().scheme("https").host("aznime.com")
-            .encodedPath("/api/mobile/v1/image")
+    private fun relay(host: String, target: HttpUrl): Response {
+        val url = HttpUrl.Builder().scheme("https").host(host).encodedPath("/api/img")
             .addQueryParameter("u", target.toString()).addQueryParameter("w", "320").build()
-        val request = Request.Builder().url(relay)
+        val request = Request.Builder().url(url)
             .header("User-Agent", BROWSER_UA)
             .header("Accept", IMAGE_ACCEPT)
             .header("Accept-Language", ACCEPT_LANGUAGE)
-            .header("Referer", "https://aznime.com/")
+            .header("Referer", "https://$host/")
             .header("Sec-Fetch-Dest", "image")
             .header("Sec-Fetch-Mode", "no-cors")
             .header("Sec-Fetch-Site", "same-origin")

@@ -26,7 +26,7 @@ android {
         applicationId = "com.aznime.app"
         minSdk = 26
         targetSdk = 35
-        val releaseVersion = providers.environmentVariable("AZNIME_VERSION_NAME").orElse("1.0.8").get()
+        val releaseVersion = providers.environmentVariable("AZNIME_VERSION_NAME").orElse("1.0.9").get()
         require(Regex("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}").matches(releaseVersion))
         val parts = releaseVersion.split('.').map { it.toInt() }
         versionCode = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
