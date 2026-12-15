@@ -15,6 +15,7 @@ import {
   Loader2,
   Maximize2,
   Monitor,
+  Play,
   RotateCcw,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -283,6 +284,12 @@ export function VideoPlayer({
   const [selectedIdx, setSelectedIdx] = useState<number | null>(fallbackIdx);
   const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  /* Di dalam APK, sumber yang menolak bingkai dibuka sebagai halaman penuh
+     lewat jembatan native; di situs cukup tab baru. */
+  const [inApp, setInApp] = useState(false);
+  useEffect(() => {
+    setInApp(Boolean((globalThis as { AznimeNative?: unknown }).AznimeNative));
+  }, []);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<Set<number>>(new Set());
   const [reloadKey, setReloadKey] = useState(0);
@@ -735,15 +742,35 @@ export function VideoPlayer({
                       server lain di bawah.
                     </p>
                   </div>
-                  <a
-                    href={externalServer.url ?? undefined}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-white px-3.5 text-[12.5px] font-semibold text-black transition-colors duration-150 hover:bg-white/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                  >
-                    <ExternalLink className="size-3.5" aria-hidden="true" />
-                    Buka di browser
-                  </a>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {inApp ? (
+                      <a
+                        href={externalServer.url ?? undefined}
+                        data-in-app="1"
+                        data-title={displayServerName(externalServer)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md bg-white px-3.5 text-[12.5px] font-semibold text-black transition-colors duration-150 hover:bg-white/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      >
+                        <Play className="size-3.5" aria-hidden="true" />
+                        Putar di aplikasi
+                      </a>
+                    ) : null}
+                    <a
+                      href={externalServer.url ?? undefined}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={cn(
+                        'inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-[12.5px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                        inApp
+                          ? 'border border-white/15 text-zinc-200 hover:border-white/30 hover:text-white'
+                          : 'bg-white text-black hover:bg-white/85'
+                      )}
+                    >
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                      Buka di browser
+                    </a>
+                  </div>
                 </div>
               ) : activeServer ? (
                 <iframe
