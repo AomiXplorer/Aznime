@@ -8,6 +8,7 @@ import android.view.View
 import android.webkit.*
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.material3.Text
@@ -17,7 +18,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -40,7 +44,8 @@ private const val LOCAL = "https://appassets.androidplatform.net"
 /** Local website assets, an origin-scoped main-frame bridge, and isolated public HTTP. */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 private class SiteFrame(context: Context, private val vm: MainViewModel, private val scope: CoroutineScope,
-    private val nativePlayer: (String) -> Unit, private val extras: () -> Unit) : FrameLayout(context) {
+    private val nativePlayer: (String) -> Unit, private val extras: () -> Unit,
+    private val inAppBrowser: (String, String) -> Unit) : FrameLayout(context) {
     val browser = WebView(context)
     private val gson = Gson()
     private val public = PublicNetwork(PublicNetwork.posterCache(context.cacheDir))
@@ -147,6 +152,16 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
                 mapOf("status" to r.code, "headers" to mapOf("Content-Type" to r.header("Content-Type")), "body" to body)
             }
         }
+        "browser" -> {
+            /* Sumber yang memasang frame-ancestors tidak bisa dibingkai, tetapi
+               tetap boleh dibuka sebagai halaman penuh. Dibuka di dalam aplikasi
+               supaya penonton tidak dilempar ke Chrome. */
+            val target = Uri.parse(data["url"].asString)
+            require(target.scheme == "https" && target.toString().length <= 4096)
+            val label = data["title"]?.asString?.take(80).orEmpty()
+            withContext(Dispatchers.Main) { pause(); inAppBrowser(target.toString(), label) }
+            true
+        }
         "external" -> { val u = Uri.parse(data["url"].asString); require(u.scheme in setOf("https", "mailto") && u.toString().length <= 4096); withContext(Dispatchers.Main) { context.startActivity(Intent(Intent.ACTION_VIEW, u)) }; true }
         "logout", "reauth" -> { vm.repo.logout(); true }
         "warmMedia" -> {
@@ -217,6 +232,72 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
     fun close() { exitFullscreen(); browser.stopLoading(); removeView(browser); browser.destroy() }
 }
 
+/**
+ * Halaman pihak ketiga yang menolak dibingkai tetap boleh dibuka sebagai
+ * dokumen penuh. Pemutarnya berjalan di WebView ini, di dalam aplikasi, dan
+ * tombol tutup mengembalikan ke episode.
+ */
+@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
+private class BrowserFrame(context: Context) : FrameLayout(context) {
+    val web = WebView(context)
+    private var custom: View? = null
+    init {
+        setBackgroundColor(android.graphics.Color.BLACK)
+        web.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                if (custom != null) { callback.onCustomViewHidden(); return }
+                custom = view
+                web.visibility = View.INVISIBLE
+                addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            }
+            override fun onHideCustomView() {
+                custom?.let { removeView(it) }
+                custom = null
+                web.visibility = View.VISIBLE
+            }
+        }
+        addView(web)
+    }
+    fun close() { web.stopLoading(); web.loadUrl("about:blank"); removeView(web); web.destroy() }
+}
+
+@Composable
+private fun InAppBrowser(url: String, title: String, onClose: () -> Unit, onExternal: (String) -> Unit) {
+    var frame by remember { mutableStateOf<BrowserFrame?>(null) }
+    BackHandler { onClose() }
+    DisposableEffect(Unit) { onDispose { frame?.close(); frame = null } }
+    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF101014)).padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onClose) { Text("Tutup") }
+            Text(
+                title.ifBlank { "Sumber" },
+                color = Color(0xFFE4E4E7),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { onExternal(url) }) { Text("Browser") }
+        }
+        AndroidView(
+            factory = { BrowserFrame(it).also { f -> frame = f; f.web.loadUrl(url) } },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
 @Composable
 fun SharedWebUi(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit, nativePlayer: (String) -> Unit, extras: () -> Unit) {
     val context = LocalContext.current
@@ -237,6 +318,23 @@ fun SharedWebUi(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit
         onDispose { lifecycle.removeObserver(observer); frame?.close(); frame = null }
     }
     LaunchedEffect(pendingPath, frame) { if (pendingPath != null && frame != null) { frame?.navigate(pendingPath); consumePath() } }
-    BackHandler { frame?.back() }
-    AndroidView(factory = { SiteFrame(it, vm, scope, nativePlayer, extras).also { f -> frame = f } }, modifier = Modifier.fillMaxSize().safeDrawingPadding())
+    var sheet by remember { mutableStateOf<Pair<String, String>?>(null) }
+    BackHandler(enabled = sheet == null) { frame?.back() }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { SiteFrame(it, vm, scope, nativePlayer, extras) { url, title -> sheet = url to title }.also { f -> frame = f } },
+            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+        )
+        sheet?.let { (url, title) ->
+            InAppBrowser(
+                url = url,
+                title = title,
+                onClose = { sheet = null; frame?.browser?.onResume() },
+                onExternal = { target ->
+                    sheet = null
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                },
+            )
+        }
+    }
 }

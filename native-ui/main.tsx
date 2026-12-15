@@ -213,6 +213,13 @@ async function start() {
     if (value.startsWith('#/')) return;
     if (value.startsWith('#')) { event.preventDefault(); document.getElementById(decodeURIComponent(value.slice(1)))?.scrollIntoView({behavior:document.documentElement.dataset.reduceMotion==='true'?'instant':'smooth'});return; }
     if (value.startsWith('/') && !value.startsWith('//')) { event.preventDefault(); navigate(value); return; }
+    if (anchor.dataset.inApp === '1' && /^https:/i.test(value)) {
+      /* Sumber yang menolak dibingkai tetap diputar di dalam aplikasi: halaman
+         dibuka sebagai dokumen penuh, bukan iframe. */
+      event.preventDefault();
+      void native('browser', { url: value, title: anchor.dataset.title || '' }).catch(() => { void native('external', { url: value }); });
+      return;
+    }
     if (/^(https:|mailto:)/i.test(value)) { event.preventDefault(); void native('external', { url: value }); }
     else if (!value.startsWith('#')) event.preventDefault();
   }, true);
