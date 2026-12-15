@@ -22,9 +22,9 @@ class AzNimeApplication : Application(), ImageLoaderFactory {
         repository = Repository(cacheDir, store)
         PushRegistration.initializeCached(this)
         scope.launch {
-            store.settings.filter { it.ready }.map { it.user?.id to (it.token != null && it.preferences.enabled) }
-                .distinctUntilChanged().collectLatest { (id, enabled) ->
-                    com.aznime.app.notifications.BroadcastJob.configure(this@AzNimeApplication, enabled && id != null)
+            store.settings.filter { it.ready }.map { it.user?.id to (it.token != null) }
+                .distinctUntilChanged().collectLatest { (id, loggedIn) ->
+                    com.aznime.app.notifications.BroadcastJob.configure(this@AzNimeApplication, loggedIn && id != null)
                 }
         }
         scope.launch {

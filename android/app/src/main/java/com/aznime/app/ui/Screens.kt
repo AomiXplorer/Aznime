@@ -480,8 +480,6 @@ fun AccountScreen(
             modifier = Modifier.clickable(onClick = onInbox),
         )
         HorizontalDivider(Modifier.padding(20.dp), color = Surface)
-        NotificationControls(vm)
-        HorizontalDivider(Modifier.padding(20.dp), color = Surface)
         TextButton(
             onClick = { openWeb(context, "https://aznime.com/privacy") },
             modifier = Modifier.padding(horizontal = 8.dp),
@@ -529,109 +527,4 @@ fun InboxScreen(vm: MainViewModel, onOpen: (String) -> Unit) {
             HorizontalDivider(color = Surface)
         }
     }
-}
-
-@Composable
-private fun NotificationControls(vm: MainViewModel) {
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var ready by remember { mutableStateOf<Boolean?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val permission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-            if (allowed) vm.savePush(s.preferences.copy(enabled = true))
-            else
-                message =
-                    "Izin notifikasi belum diberikan. Ubah melalui pengaturan Android jika diperlukan."
-        }
-    LaunchedEffect(s.user?.id) {
-        if (s.token != null) {
-            vm.refreshPush()
-            try {
-                ready = PushRegistration.refresh(context.applicationContext as AzNimeApplication)
-            } catch (_: Exception) {
-                ready = false
-            }
-        }
-    }
-    Column(Modifier.padding(vertical = 16.dp)) {
-        Text(
-            "Notifikasi",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        if (s.user == null)
-            Text(
-                "Masuk untuk mengatur notifikasi akun.",
-                color = Muted,
-                modifier = Modifier.padding(20.dp),
-            )
-        else {
-            if (ready == false)
-                Text(
-                    "Pengumuman dan pembaruan masuk secara berkala. Notifikasi episode instan memerlukan Firebase.",
-                    color = Muted,
-                    modifier = Modifier.padding(20.dp),
-                )
-            val p = s.preferences
-            ListItem(
-                headlineContent = { Text("Aktifkan notifikasi") },
-                trailingContent = {
-                    Switch(
-                        p.enabled,
-                        { enabled ->
-                            if (enabled && Build.VERSION.SDK_INT >= 33)
-                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            else vm.savePush(p.copy(enabled = enabled))
-                        },
-                        enabled = ready != null,
-                    )
-                },
-            )
-            listOf(
-                    Triple("Episode terbaru", p.episodes, "episodes"),
-                    Triple("Anime yang diikuti", p.following, "following"),
-                    Triple("Pengumuman", p.announcements, "announcements"),
-                    Triple("Pembaruan aplikasi", p.updates, "updates"),
-                )
-                .forEach { (label, value, key) ->
-                    ListItem(
-                        headlineContent = { Text(label) },
-                        trailingContent = {
-                            Switch(
-                                value,
-                                { v ->
-                                    vm.savePush(
-                                        when (key) {
-                                            "episodes" -> p.copy(episodes = v)
-                                            "following" -> p.copy(following = v)
-                                            "announcements" -> p.copy(announcements = v)
-                                            else -> p.copy(updates = v)
-                                        }
-                                    )
-                                },
-                            )
-                        },
-                    )
-                }
-            message?.let { Text(it, color = Muted, modifier = Modifier.padding(20.dp)) }
-            TextButton(
-                onClick = { vm.linkTelegram { openWeb(context, it) } },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            ) {
-                Text("Hubungkan Telegram →")
-            }
-            Text(
-                "Anime yang diikuti berasal dari favorit di aplikasi.",
-                color = Muted,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
-
-@Composable
-fun NotificationSettings(vm: MainViewModel) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { NotificationControls(vm) }
 }

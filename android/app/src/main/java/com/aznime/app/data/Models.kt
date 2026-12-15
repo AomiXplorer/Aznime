@@ -158,6 +158,7 @@ data class InboxItem(
     val path: String,
     val category: String,
     val receivedAt: Long,
+    val image: String? = null,
 )
 
 data class Ok(val ok: Boolean = true)

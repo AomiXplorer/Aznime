@@ -1,7 +1,13 @@
 package com.aznime.app
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.Manifest
 import android.content.Intent
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.aznime.app.notifications.BroadcastJob
+import com.aznime.app.notifications.PushRegistration
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.*
@@ -65,14 +71,12 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
     var returnPath by remember { mutableStateOf<String?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
     var extras by remember { mutableStateOf(false) }
-    var inbox by remember { mutableStateOf(false) }
     LaunchedEffect(settings.ready, settings.token) {
         if (settings.ready && settings.token == null) {
             player = null
             returnPath = null
             fullscreen = false
             extras = false
-            inbox = false
             consumePath()
         }
     }
@@ -113,17 +117,16 @@ fun AzNimeApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> Unit) 
             !settings.onboarded -> Box(Modifier.safeDrawingPadding()) { Onboarding(settings.reduceMotion) { vm.onboardingDone() } }
             settings.token == null -> Box(Modifier.safeDrawingPadding()) { LoginScreen(vm) }
             else -> {
+                NotificationSetup()
                 if (player == null) com.aznime.app.web.SharedWebUi(vm, pendingPath ?: returnPath, { consumePath(); returnPath = null },
                     { returnPath = "/watch/$it"; player = it }, { extras = true })
                 if (extras) {
-                    BackHandler { if (inbox) inbox = false else extras = false }
+                    BackHandler { extras = false }
                     Scaffold(containerColor = Canvas, modifier = Modifier.fillMaxSize().safeDrawingPadding(), topBar = {
-                        TopAppBar(title = { Text(if (inbox) "Notifikasi" else "Notifikasi aplikasi") },
-                            navigationIcon = { IconButton(onClick = { if (inbox) inbox = false else extras = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
-                            actions = { if (!inbox) IconButton(onClick = { inbox = true }) { Icon(Icons.Default.NotificationsNone, "Kotak masuk") } })
+                        TopAppBar(title = { Text("Notifikasi") },
+                            navigationIcon = { IconButton(onClick = { extras = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } })
                     }) { padding -> Box(Modifier.fillMaxSize().padding(padding)) {
-                        if (inbox) InboxScreen(vm) { returnPath = it; extras = false; inbox = false }
-                        else NotificationSettings(vm)
+                        InboxScreen(vm) { returnPath = it; extras = false }
                     } }
                 }
                 player?.let { id ->
@@ -343,5 +346,20 @@ fun AzNimeLegacyApp(vm: MainViewModel, pendingPath: String?, consumePath: () -> 
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NotificationSetup() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        val app = context.applicationContext as AzNimeApplication
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        runCatching { PushRegistration.refresh(app) }
+        runCatching { BroadcastJob.configure(app, true) }
     }
 }

@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application android:name=".AzNimeApplication" android:allowBackup="false" android:label="AzNime" android:icon="@drawable/aznime_logo" android:theme="@style/Theme.AzNime" android:usesCleartextTraffic="false" android:supportsRtl="true" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules">
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
@@ -10,6 +11,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".notifications.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".notifications.BroadcastJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <service android:name=".notifications.AzNimeMessagingService" android:exported="false">
             <intent-filter>
