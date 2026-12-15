@@ -1,0 +1,21 @@
+# AzNime Android — initial audit
+
+Audited website commit fbd2fa3b2831ba9b5e30d45011b502fea69ebc9d on 13 December 2026.
+
+Next.js 16 / React 19 / TypeScript, deployed to Vercel. Anime data comes from Hidori and Nimegami through lib/scraper, lib/nimegami.ts, lib/malz.ts and lib/sources.ts. Existing title normalization removes duplicate catalog entries without combining different seasons. Website pages include home, anime catalog, ongoing, completed, schedule, search, detail, watch, history, favorites, profile/settings/credit, comics, webtoon, film and a separate adult section. Android implements the anime workflows requested in the brief. Other website sections remain available and unchanged.
+
+Existing APIs: /api/anime (pagination/filter), /api/search (full/quick), /api/filters, authenticated /api/history and /api/favorites, /api/video and /api/img. Detail, episode and schedule are server-rendered and require additive JSON endpoints. The mobile API will reuse the same provider services rather than inventing data or scraping the frontend.
+
+Accounts support email, Google and Discord. Website OAuth uses state + cookies. Google Credential Manager needs server ID-token validation with audience, signature, expiry, verified email and one-time nonce. Existing email accounts must not be silently linked. Mobile sessions require their own Redis namespace so login does not revoke browser sessions.
+
+Production history/progress uses Supabase PostgreSQL (history-only flag); profiles and favorites still follow the existing persistence flags, currently Redis. Preserve these decisions. Redis remains the cache, limiter, nonce/session store. New push preferences, devices, Telegram links and durable outbox belong in PostgreSQL, with RLS and privileges restricted to the server. Device session tokens belong in Android Keystore, never APK source.
+
+BerkasDrive exposes MP4 files per resolution. Its media relay needs the source Referer, HTTP/2 and bounded byte ranges. HLS and DASH are compatible with Media3 when actual media URLs exist. MP4upload/Abyss and other iframe documents are not native media URLs: provide an explicit browser fallback, never feed HTML to ExoPlayer or bypass DRM. Keep the existing guest limit (episodes 1–3) server-side.
+
+Brand assets: AzNime logo under public/icons. User explicitly selected mascot assets from AomiXplorer/Scraper: public/mascot/aomi-complete.webp and aomi-white.webp. Preserve these assets without generating replacements. The opening reference video has not been supplied, so follow the written sequence splash → disclaimer → onboarding → login.
+
+External blockers verified: no Firebase project/configuration connected, no google-services.json, Android OAuth client/SHA registration or production signing key. Supabase access is available, but it is not Firebase FCM. Production aznime.com returns a Cloudflare browser challenge to non-browser HTTP requests. Vercel's production alias is also protected. A proposed narrowly scoped browser-check exception for /api/mobile/v1/ was rejected by automatic approval review because the exact security change was not explicitly authorized. No Cloudflare rule was changed. Do not work around that rejection. Keep WAF/DDoS, rate limits and authorization; obtain explicit approval for the mobile path exception after preparing the reviewable implementation.
+
+An initial native debug APK compiled successfully (25 MB), and initial backend tests passed (154 total), but the temporary environment reset during a Supabase confirmation wait and removed uncommitted Android files/toolchain/APK. These are historical results, not validation of the recovered final source. Rebuild and rerun QA before delivering. The attempted Supabase migration confirmation expired; a subsequent read showed that the new push tables were not applied.
+
+Architecture: android/ uses Kotlin, Compose/Material3, Coroutines/Flow, ViewModel/Repository, Retrofit/OkHttp, Coil, Media3, DataStore, Credential Manager and Firebase Messaging. Additive /api/mobile/v1 endpoints preserve website contracts. Debug QA may use a separate local backend and an explicitly local-only cleartext exception; production builds stay HTTPS-only. No credentials, fake responses or placeholder mascot assets.

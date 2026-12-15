@@ -6,6 +6,7 @@ import type { MalzAnime, MalzDetailPayload, MalzEpisode, MalzServer, MalzStreamP
 import { load as loadHtml } from 'cheerio';
 import { EnvHttpProxyAgent } from 'undici';
 import { batchTitleKeys, nimegamiBatchBoxes, type BatchIdentity } from './batch-downloads';
+import { prefetchMediaTail } from './media-tail';
 
 export const NIMEGAMI_BASE_URL = 'https://nimegami.id';
 export const NIMEGAMI_SEARCH_PAGE_SIZE = 12;
@@ -49,6 +50,16 @@ function isBerkasDriveRoute(url: URL): boolean {
     /^\/[a-z0-9][a-z0-9-]*\/streaming\/(?:\d+(?:\.\d+)?|movie)\/(?:\d{3,4}p|original)\/[a-f0-9]{12,64}\/$/i.test(url.pathname);
 }
 
+function request(url: URL, berkasDrive: boolean): Promise<Response> {
+  return fetch(url, {
+    headers: { Accept: 'text/html,application/xml;q=0.9', 'User-Agent': 'Mozilla/5.0 (compatible; Aznime/1.0)' },
+    redirect: 'manual',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(berkasDrive ? 6000 : 8500),
+    ...(berkasDrive ? { dispatcher: berkasDriveDispatcher() } : {}),
+  });
+}
+
 async function page(path: string, berkasDrive = false): Promise<string> {
   let url = new URL(path, NIMEGAMI_BASE_URL);
   for (let redirects = 0; redirects < 4; redirects += 1) {
@@ -58,14 +69,14 @@ async function page(path: string, berkasDrive = false): Promise<string> {
     }
     let response: Response;
     try {
-      const options = {
-        headers: { Accept: 'text/html,application/xml;q=0.9', 'User-Agent': 'Mozilla/5.0 (compatible; Aznime/1.0)' },
-        redirect: 'manual' as const,
-        cache: 'no-store' as const,
-        signal: AbortSignal.timeout(8500),
-        ...(berkasDrive ? { dispatcher: berkasDriveDispatcher() } : {}),
-      };
-      response = await fetch(url, options);
+      response = await request(url, berkasDrive);
+      /* Halaman streaming BerkasDrive sesekali membalas 5xx sesaat. Satu
+         percobaan ulang menghindari episode kehilangan sumber direct-nya. */
+      if (berkasDrive && (response.status >= 500 || response.status === 429)) {
+        await response.body?.cancel();
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        response = await request(url, berkasDrive);
+      }
     } catch {
       throw new UpstreamError('Nimegami sedang tidak dapat dihubungi', { status: 502 });
     }
@@ -245,6 +256,91 @@ export function nimegamiServers(data: NimegamiDetail, number: string): MalzServe
   });
 }
 
+/* Sumber embed Nimegami (Komikcast, HiAnime) berasal dari tautan pihak ketiga
+   yang bisa hilang kapan saja. Halaman "video removed" tetap tampil sebagai
+   iframe kosong di pemutar, jadi penonton melihat sumber yang tidak pernah
+   bisa diputar. Pemeriksaan ringan di bawah menandai yang benar-benar mati. */
+const DEAD_EMBED_MARKERS = [
+  /video has left the building/i,
+  /novideo\.mp4/i,
+  /video (?:was |has been )?removed/i,
+  /(?:file|video) (?:was |has been )?(?:removed|deleted|taken down)/i,
+  /(?:this )?(?:video|file) is (?:no longer|not) available/i,
+];
+const PLAYER_MARKUP = /<video\b|jwplayer|videojs|hls\.js|\.m3u8|dplayer|plyr|player\.php/i;
+const NESTED_FRAME = /<iframe[^>]+src=["']([^"']+)["']/i;
+
+/**
+ * Sebagian host hanya membungkus host lain dengan satu iframe (mis. desudrive
+ * memuat yourupload). Ikuti satu tingkat lagi supaya tautan mati di dalamnya
+ * ikut terdeteksi. `null` berarti tidak bisa dipastikan, dan sumbernya tetap
+ * ditampilkan.
+ */
+async function embedIsDead(url: string, depth = 0): Promise<boolean | null> {
+  if (!/^https:\/\//i.test(url)) return null;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+        'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
+      },
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    return null;
+  }
+  if (response.status === 404 || response.status === 410) {
+    await response.body?.cancel();
+    return true;
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (!/html/i.test(response.headers.get('content-type') || '')) {
+    await response.body?.cancel();
+    return null;
+  }
+  const html = (await response.text()).slice(0, 200_000);
+  if (DEAD_EMBED_MARKERS.some((marker) => marker.test(html))) return true;
+  if (PLAYER_MARKUP.test(html)) return false;
+  if (depth >= 1) return null;
+  const nested = NESTED_FRAME.exec(html)?.[1];
+  if (!nested) return /<iframe\b/i.test(html) ? null : true;
+  try {
+    return await embedIsDead(new URL(nested, url).toString(), depth + 1);
+  } catch {
+    return null;
+  }
+}
+
+async function embedIsDeadCached(url: string): Promise<boolean | null> {
+  const result = await embedIsDead(url);
+  /* Hanya jawaban pasti yang disimpan, supaya gangguan sesaat tidak membuat
+     sumber sehat hilang selama berjam-jam. */
+  if (result === null) return null;
+  try { await kvSet(`nimegami:v1:embed:${url}`, JSON.stringify(result), 21600); } catch { /* Cache opsional. */ }
+  return result;
+}
+
+async function embedServers(data: NimegamiDetail, number: string): Promise<MalzServer[]> {
+  const servers = nimegamiServers(data, number);
+  if (!servers.length) return servers;
+  const states = await Promise.all(servers.map(async (server) => {
+    const key = `nimegami:v1:embed:${server.link}`;
+    try {
+      const saved = await kvGet(key);
+      if (saved) return JSON.parse(saved) as boolean;
+    } catch { /* Cache opsional. */ }
+    return embedIsDeadCached(server.link);
+  }));
+  return servers.filter((_, index) => states[index] !== true);
+}
+
 export function berkasDriveStreamUrl(html: string): string {
   const raw = loadHtml(html)('[data-src][data-media-id]').attr('data-src');
   let url: URL;
@@ -270,7 +366,11 @@ async function berkasDriveServers(data: NimegamiDetail, slug: string, number: st
     links.set(url.href, { url: url.href, quality: source.quality || 'Original', id: source.id || String(links.size) });
   }
   const resolved = await Promise.allSettled([...links.values()].slice(0, 6).map(async (source): Promise<MalzServer> => {
-    const link = await cached(`berkasdrive:${slug}:${number}:${source.id}`, 45, async () =>
+    /* Tautan stream stabil selama sesi menonton; 10 menit membuat pindah
+       episode lalu kembali, atau memilih kualitas lain, tidak mengulang
+       permintaan ke Nimegami. Kalau tautannya ternyata sudah tidak berlaku,
+       proksi media membuang cache-nya sendiri. */
+    const link = await cached(`berkasdrive:${slug}:${number}:${source.id}`, 600, async () =>
       berkasDriveStreamUrl(await page(source.url, true)));
     return {
       id: `nimegami-berkasdrive-${source.id}`, nama: 'BerkasDrive', tipe: 'direct',
@@ -278,7 +378,11 @@ async function berkasDriveServers(data: NimegamiDetail, slug: string, number: st
       perlu_browser: false, format: 'mp4',
     };
   }));
-  return resolved.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+  const servers = resolved.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+  /* Berkas BerkasDrive menaruh `moov` di akhir berkas. Siapkan ekornya sekarang
+     selagi halaman masih dirender supaya pemutar tidak menunggu saat mulai. */
+  if (servers.length) void prefetchMediaTail(servers[0].link);
+  return servers;
 }
 
 export async function getNimegamiStream(episodeId: string): Promise<MalzStreamPayload> {
@@ -290,7 +394,13 @@ export async function getNimegamiStream(episodeId: string): Promise<MalzStreamPa
   const detail = mapNimegamiDetail(slug, parsed);
   const index = detail.episodes.findIndex((item) => Number(item.episode) === Number(number));
   if (index < 0) throw new UpstreamError('Episode tidak ditemukan di Nimegami', { status: 404 });
-  const servers = [...await berkasDriveServers(parsed, slug, number), ...nimegamiServers(parsed, number)];
+  /* Sumber direct dan embed disiapkan bersamaan; sebelumnya embed baru
+     diperiksa setelah semua halaman BerkasDrive selesai. */
+  const [direct, embeds] = await Promise.all([
+    berkasDriveServers(parsed, slug, number),
+    embedServers(parsed, number),
+  ]);
+  const servers = [...direct, ...embeds];
   return { episode: detail.episodes[index], berikutnya: detail.episodes[index - 1] || null, servers, videoTersedia: servers.length > 0 };
 }
 

@@ -32,3 +32,20 @@ yarn-error.log*
 # Local sensitive Redis migration snapshots and Supabase CLI state
 .aznime-backups/
 supabase/.temp/
+
+# Android build products and private configuration
+android/.gradle/
+android/**/build/
+android/local.properties
+android/**/*.jks
+android/**/*.keystore
+android/app/google-services.json
+
+android/.kotlin/
+
+# Generated local Android web bundle
+android/app/src/main/assets/site/
+native-ui/generated/
+
+# Private Android signing containers
+*.p12
