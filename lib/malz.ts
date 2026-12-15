@@ -509,22 +509,30 @@ export function malzServersToMirrors(servers: MalzServer[]): MirrorServer[] {
         // URLs are validated by the API response mapping before reaching here.
       }
       const isHls = server.format === 'hls' || /\.m3u8(?:$|\?)/i.test(sourceUrl);
+      /* Host yang mengunci bingkainya tidak dirender sebagai iframe; pemutar
+         menampilkan tombol buka di browser supaya sumbernya tetap terpakai. */
+      const external = !isDirect && server.format === 'external';
       const mirror: MirrorServer = {
         ...(server.id.startsWith('nimegami-') ? { provider: 'nimegami' as const } : {}),
         name: label || (isDirect ? 'Direct' : 'Embed'),
         available: true,
-        type: isDirect ? (isHls ? 'hls' : 'video') : 'iframe',
+        type: isDirect ? (isHls ? 'hls' : 'video') : external ? 'external' : 'iframe',
         url: server.link,
+        ...(external ? { message: 'Sumber ini hanya bisa diputar di browser.' } : {}),
       };
       // Public Nimegami embeds with a self-contained player precede relay hosts.
       const sourceRank = server.id.startsWith('nimegami-')
         ? NIMEGAMI_PLAYER_PRIORITY[server.host.replace(/^www\./, '')] ?? 2
         : 0;
-      return { mirror, quality: qualityWeight(server.kualitas), direct: isDirect, sourceRank };
+      return {
+        mirror, quality: qualityWeight(server.kualitas), direct: isDirect, sourceRank,
+        external: mirror.type === 'external',
+      };
     });
 
   usable.sort((a, b) => {
     if (a.direct !== b.direct) return a.direct ? -1 : 1;
+    if (a.external !== b.external) return a.external ? 1 : -1;
     if (a.sourceRank !== b.sourceRank) return a.sourceRank - b.sourceRank;
     return b.quality - a.quality;
   });

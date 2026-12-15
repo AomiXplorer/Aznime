@@ -236,6 +236,26 @@ export async function findNimegamiBatchCandidates(identity: BatchIdentity): Prom
     .slice(0, 4).map(({ slug }) => slug);
 }
 
+/* Sebagian host mengunci halamannya lewat CSP `frame-ancestors`/X-Frame-Options
+   ke nimegami.id saja, jadi di aplikasi mana pun iframe-nya selalu berakhir
+   "ERR_BLOCKED_BY_RESPONSE". Untuk host seperti ini pemutar menawarkan tombol
+   buka di browser, bukan iframe kosong. */
+const FRAME_BLOCKED_HOSTS = new Set(['workers-anime.berkasdrive.com', 'desustream.net']);
+
+function frameBlockedHost(host: string): boolean {
+  return FRAME_BLOCKED_HOSTS.has(host.replace(/^www\./, ''));
+}
+
+/** Kebijakan bingkai dari header balasan; `null` kalau tidak bisa dipastikan. */
+function framePolicy(headers: Headers): boolean | null {
+  const xfo = (headers.get('x-frame-options') || '').toLowerCase();
+  if (xfo.includes('deny') || xfo.includes('sameorigin')) return false;
+  const csp = (headers.get('content-security-policy') || '').toLowerCase();
+  const ancestors = /frame-ancestors([^;]*)/.exec(csp)?.[1];
+  if (!ancestors) return null;
+  return ancestors.includes('*') ? true : false;
+}
+
 export function nimegamiServers(data: NimegamiDetail, number: string): MalzServer[] {
   const links = new Set<string>();
   const movie = /movie|film/i.test(data.metadata.Tipe || '') && data.episodes.length === 0;
@@ -251,7 +271,8 @@ export function nimegamiServers(data: NimegamiDetail, number: string): MalzServe
     return [{
       id: `nimegami-${index}`, nama: source.provider || url.hostname, tipe: 'embed',
       kualitas: source.quality || 'Embed', ukuran_mb: null, link: url.href,
-      host: url.hostname, perlu_browser: true, format: 'iframe',
+      host: url.hostname, perlu_browser: true,
+      format: frameBlockedHost(url.hostname) ? 'external' : 'iframe',
     }];
   });
 }
@@ -305,6 +326,10 @@ async function embedIsDead(url: string, depth = 0): Promise<boolean | null> {
     await response.body?.cancel();
     return null;
   }
+  /* Kebijakan bingkai hanya dipercaya dari balasan yang benar-benar berhasil;
+     halaman 403 bisa saja milik bot-blocker, bukan halaman pemutarnya. */
+  const policy = framePolicy(response.headers);
+  if (policy !== null) rememberFrameVerdict(url, policy);
   let html: string;
   try { html = (await response.text()).slice(0, 200_000); } catch { return null; }
   if (DEAD_EMBED_MARKERS.some((marker) => marker.test(html))) return true;
@@ -323,8 +348,21 @@ async function embedIsDead(url: string, depth = 0): Promise<boolean | null> {
    proses juga. Tanpa ini setiap episode memeriksa ulang semua embed dan daftar
    server baru muncul setelah pemeriksaan itu selesai. */
 const embedVerdicts = new Map<string, { until: number; dead: boolean }>();
+const frameVerdicts = new Map<string, { until: number; frameable: boolean }>();
 const EMBED_TTL = 6 * 60 * 60 * 1000;
 const EMBED_BUDGET = 900;
+
+function rememberFrameVerdict(url: string, frameable: boolean) {
+  if (frameVerdicts.size >= 400) frameVerdicts.delete(frameVerdicts.keys().next().value!);
+  frameVerdicts.set(url, { until: Date.now() + EMBED_TTL, frameable });
+}
+
+function savedFrameVerdict(url: string): boolean | null {
+  const hit = frameVerdicts.get(url);
+  if (!hit) return null;
+  if (hit.until <= Date.now()) { frameVerdicts.delete(url); return null; }
+  return hit.frameable;
+}
 
 function savedEmbedVerdict(url: string): boolean | null {
   const hit = embedVerdicts.get(url);
@@ -366,7 +404,11 @@ async function embedServers(data: NimegamiDetail, number: string): Promise<MalzS
      beberapa detik; sisa pemeriksaan berjalan di latar dan dipakai pada
      kunjungan berikutnya. */
   await Promise.race([Promise.all(checks), new Promise((resolve) => setTimeout(resolve, EMBED_BUDGET))]);
-  return servers.filter((server) => savedEmbedVerdict(server.link) !== true);
+  return servers
+    .filter((server) => savedEmbedVerdict(server.link) !== true)
+    .map((server) => (savedFrameVerdict(server.link) === false && server.format !== 'external'
+      ? { ...server, format: 'external' }
+      : server));
 }
 
 export function berkasDriveStreamUrl(html: string): string {
