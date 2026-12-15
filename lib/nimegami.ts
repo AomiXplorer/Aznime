@@ -288,7 +288,7 @@ async function embedIsDead(url: string, depth = 0): Promise<boolean | null> {
       },
       redirect: 'follow',
       cache: 'no-store',
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(2500),
     });
   } catch {
     return null;
@@ -305,7 +305,8 @@ async function embedIsDead(url: string, depth = 0): Promise<boolean | null> {
     await response.body?.cancel();
     return null;
   }
-  const html = (await response.text()).slice(0, 200_000);
+  let html: string;
+  try { html = (await response.text()).slice(0, 200_000); } catch { return null; }
   if (DEAD_EMBED_MARKERS.some((marker) => marker.test(html))) return true;
   if (PLAYER_MARKUP.test(html)) return false;
   if (depth >= 1) return null;
@@ -318,11 +319,29 @@ async function embedIsDead(url: string, depth = 0): Promise<boolean | null> {
   }
 }
 
+/* APK tidak punya Redis, jadi jawaban pemeriksaan embed disimpan di memori
+   proses juga. Tanpa ini setiap episode memeriksa ulang semua embed dan daftar
+   server baru muncul setelah pemeriksaan itu selesai. */
+const embedVerdicts = new Map<string, { until: number; dead: boolean }>();
+const EMBED_TTL = 6 * 60 * 60 * 1000;
+const EMBED_BUDGET = 900;
+
+function savedEmbedVerdict(url: string): boolean | null {
+  const hit = embedVerdicts.get(url);
+  if (!hit) return null;
+  if (hit.until <= Date.now()) { embedVerdicts.delete(url); return null; }
+  return hit.dead;
+}
+
 async function embedIsDeadCached(url: string): Promise<boolean | null> {
+  const known = savedEmbedVerdict(url);
+  if (known !== null) return known;
   const result = await embedIsDead(url);
   /* Hanya jawaban pasti yang disimpan, supaya gangguan sesaat tidak membuat
      sumber sehat hilang selama berjam-jam. */
   if (result === null) return null;
+  if (embedVerdicts.size >= 400) embedVerdicts.delete(embedVerdicts.keys().next().value!);
+  embedVerdicts.set(url, { until: Date.now() + EMBED_TTL, dead: result });
   try { await kvSet(`nimegami:v1:embed:${url}`, JSON.stringify(result), 21600); } catch { /* Cache opsional. */ }
   return result;
 }
@@ -330,15 +349,24 @@ async function embedIsDeadCached(url: string): Promise<boolean | null> {
 async function embedServers(data: NimegamiDetail, number: string): Promise<MalzServer[]> {
   const servers = nimegamiServers(data, number);
   if (!servers.length) return servers;
-  const states = await Promise.all(servers.map(async (server) => {
+  const checks = servers.map(async (server) => {
     const key = `nimegami:v1:embed:${server.link}`;
     try {
       const saved = await kvGet(key);
-      if (saved) return JSON.parse(saved) as boolean;
+      if (saved) {
+        const dead = JSON.parse(saved) as boolean;
+        embedVerdicts.set(server.link, { until: Date.now() + EMBED_TTL, dead });
+        return dead;
+      }
     } catch { /* Cache opsional. */ }
-    return embedIsDeadCached(server.link);
-  }));
-  return servers.filter((_, index) => states[index] !== true);
+    return embedIsDeadCached(server.link).catch(() => null);
+  });
+  /* Sumber embed hanya ditahan kalau pemeriksaannya sudah selesai. Menunggu
+     semuanya membuat daftar server (termasuk BerkasDrive) tertahan sampai
+     beberapa detik; sisa pemeriksaan berjalan di latar dan dipakai pada
+     kunjungan berikutnya. */
+  await Promise.race([Promise.all(checks), new Promise((resolve) => setTimeout(resolve, EMBED_BUDGET))]);
+  return servers.filter((server) => savedEmbedVerdict(server.link) !== true);
 }
 
 export function berkasDriveStreamUrl(html: string): string {
@@ -365,13 +393,16 @@ async function berkasDriveServers(data: NimegamiDetail, slug: string, number: st
     if (!isBerkasDriveRoute(url) || path[1] !== slug || Number(path[3]) !== Number(number)) continue;
     links.set(url.href, { url: url.href, quality: source.quality || 'Original', id: source.id || String(links.size) });
   }
-  const resolved = await Promise.allSettled([...links.values()].slice(0, 6).map(async (source): Promise<MalzServer> => {
+  const resolved = await Promise.allSettled([...links.values()].slice(0, 6).map(async (source, position): Promise<MalzServer> => {
     /* Tautan stream stabil selama sesi menonton; 10 menit membuat pindah
        episode lalu kembali, atau memilih kualitas lain, tidak mengulang
        permintaan ke Nimegami. Kalau tautannya ternyata sudah tidak berlaku,
        proksi media membuang cache-nya sendiri. */
     const link = await cached(`berkasdrive:${slug}:${number}:${source.id}`, 600, async () =>
       berkasDriveStreamUrl(await page(source.url, true)));
+    /* Kualitas pertama adalah yang langsung diputar, jadi ekornya disiapkan
+       begitu tautannya ada, tanpa menunggu kualitas lain selesai. */
+    if (position === 0) void prefetchMediaTail(link);
     return {
       id: `nimegami-berkasdrive-${source.id}`, nama: 'BerkasDrive', tipe: 'direct',
       kualitas: source.quality, ukuran_mb: null, link, host: 'stream-stor.berkasdrive.com',
@@ -386,6 +417,10 @@ async function berkasDriveServers(data: NimegamiDetail, slug: string, number: st
 }
 
 export async function getNimegamiStream(episodeId: string): Promise<MalzStreamPayload> {
+  return cached(`stream:${episodeId}`, 90, () => resolveNimegamiStream(episodeId));
+}
+
+async function resolveNimegamiStream(episodeId: string): Promise<MalzStreamPayload> {
   const separator = episodeId.lastIndexOf('#');
   const input = episodeId.slice(0, separator);
   const number = episodeId.slice(separator + 1);

@@ -25,6 +25,9 @@ class PublicNetwork(posterCache: Cache) {
     /* Di luar folder Cache OkHttp: DiskLruCache menghapus seluruh isi folder
        cache-nya saat jurnalnya hilang, dan poster tidak boleh ikut terhapus. */
     private val posterDir = java.io.File(posterCache.directory.parentFile ?: posterCache.directory, "poster-bytes-v1").apply { mkdirs() }
+    /* Ekor berkas disimpan di disk juga: menonton ulang, melanjutkan, atau
+       berganti kualitas tidak perlu mengunduh 1 MB yang sama lagi. */
+    private val tailDir = java.io.File(posterCache.directory.parentFile ?: posterCache.directory, "media-tails-v1").apply { mkdirs() }
     /* Rute mana yang berhasil terakhir kali, per host, supaya poster berikutnya
        tidak mengulang rute yang sudah gagal. */
     private val directWins = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -51,6 +54,7 @@ class PublicNetwork(posterCache: Cache) {
         private const val TAIL_TTL = 30L * 60 * 1000
         /** Batas tunggu pemanasan ekor yang sedang berjalan. */
         private const val TAIL_WAIT_MS = 6000L
+        private const val TAIL_FILES = 8
         private const val POSTER_TTL = 7L * 24 * 60 * 60 * 1000
         private const val MAX_POSTER = 4 * 1024 * 1024
         private const val RELAY_ONLY_WINDOW = 30L * 60 * 1000
@@ -245,10 +249,54 @@ class PublicNetwork(posterCache: Cache) {
     private fun headerOf(headers: Map<String, String>, name: String): String? =
         headers.entries.firstOrNull { it.key.equals(name, true) }?.value
 
+    private fun tailFile(key: String): java.io.File {
+        val digest = java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
+        return java.io.File(tailDir, digest.joinToString("") { "%02x".format(it) }.take(20) + ".bin")
+    }
+
+    /** Baca ekor yang tersimpan di disk dari sesi sebelumnya. */
+    private fun diskTail(key: String): Tail? {
+        val file = tailFile(key)
+        val meta = java.io.File(file.parentFile, file.name + ".meta")
+        if (!file.isFile || !meta.isFile) return null
+        return runCatching {
+            val parts = meta.readText().split(',')
+            val start = parts[0].toLong(); val total = parts[1].toLong(); val until = parts[2].toLong()
+            if (until <= System.currentTimeMillis() || total <= 0 || !file.isFile) { file.delete(); meta.delete(); return@runCatching null }
+            val bytes = file.readBytes()
+            if (bytes.isEmpty() || bytes.size > TAIL_BYTES) return@runCatching null
+            Tail(total - bytes.size, total, bytes, until).also { file.setLastModified(System.currentTimeMillis()) }
+        }.getOrNull()
+    }
+
+    private fun saveDiskTail(key: String, entry: Tail) {
+        runCatching {
+            val file = tailFile(key)
+            val temp = java.io.File(file.parentFile, file.name + ".tmp")
+            temp.writeBytes(entry.bytes)
+            if (!temp.renameTo(file)) temp.delete()
+            java.io.File(file.parentFile, file.name + ".meta").writeText("${entry.start},${entry.total},${entry.until}")
+            val files = tailDir.listFiles { f -> f.name.endsWith(".bin") }.orEmpty()
+            if (files.size > TAIL_FILES) files.sortedBy { it.lastModified() }.take(files.size - TAIL_FILES).forEach { old ->
+                old.delete(); java.io.File(old.parentFile, old.name + ".meta").delete()
+            }
+        }
+    }
+
     /** Potongan ekor yang menutupi seluruh jendela `start`..`end`. */
     private fun tailSlice(key: String, start: Long, end: Long?): Tail? {
-        val entry = synchronized(tails) { tails[key] } ?: return null
-        if (entry.until <= System.currentTimeMillis()) { synchronized(tails) { tails.remove(key) }; return null }
+        val cached = synchronized(tails) { tails[key] } ?: diskTail(key)?.also { entry ->
+            synchronized(tails) { tails[key] = entry }
+        } ?: return null
+        if (cached.until <= System.currentTimeMillis()) {
+            synchronized(tails) { tails.remove(key) }
+            return null
+        }
+        return sliceOf(cached, start, end)
+    }
+
+    private fun sliceOf(entry: Tail, start: Long, end: Long?): Tail? {
+        if (entry.until <= System.currentTimeMillis()) return null
         val last = minOf(end ?: entry.total - 1, entry.total - 1)
         if (start < entry.start || last < start) return null
         val from = (start - entry.start).toInt()
@@ -273,6 +321,7 @@ class PublicNetwork(posterCache: Cache) {
         val key = runCatching { url(value).toString() }.getOrNull() ?: return
         synchronized(tails) { tails.remove(key) }
         totals.remove(key)
+        runCatching { tailFile(key).delete(); java.io.File(tailFile(key).parentFile, tailFile(key).name + ".meta").delete() }
     }
 
     /**
@@ -314,9 +363,9 @@ class PublicNetwork(posterCache: Cache) {
                 if (total > 0) totals[key] = total
                 val bytes = response.body?.bytes() ?: return
                 if (total <= 0 || bytes.isEmpty()) return
-                synchronized(tails) {
-                    tails[key] = Tail(total - bytes.size, total, bytes, System.currentTimeMillis() + TAIL_TTL)
-                }
+                val entry = Tail(total - bytes.size, total, bytes, System.currentTimeMillis() + TAIL_TTL)
+                synchronized(tails) { tails[key] = entry }
+                saveDiskTail(key, entry)
             }
         } catch (_: Exception) {
             /* Pemanasan bersifat best effort. */
