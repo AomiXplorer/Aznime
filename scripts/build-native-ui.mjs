@@ -82,6 +82,7 @@ const fileAliases = new Map([
   ['components/auth/AuthProvider.tsx', 'auth.tsx'],  ['lib/auth/session.ts', 'server-session.ts'],
   ['lib/auth/redis.ts', 'public-cache.ts'], ['lib/auth/rate-limit.ts', 'public-rate.ts'], ['lib/api-guard.ts', 'public-rate.ts'],
   ['lib/auth/http.ts', 'public-http.ts'], ['lib/preferences-server.ts', 'preferences-server.ts'],
+  ['lib/media-tail.ts', 'media-tail.ts'],
 ]);
 async function resolveFile(base) {
   for (const suffix of ['', '.ts', '.tsx', '.js', '.mjs', '/index.ts', '/index.tsx']) {

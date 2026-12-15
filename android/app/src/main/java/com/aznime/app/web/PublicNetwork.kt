@@ -28,12 +28,29 @@ class PublicNetwork(posterCache: Cache) {
     /* Rute mana yang berhasil terakhir kali, per host, supaya poster berikutnya
        tidak mengulang rute yang sudah gagal. */
     private val directWins = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /* Berkas BerkasDrive menaruh atom `moov` di AKHIR berkas, jadi pemutar
+       selalu meminta ujung berkas sebelum bisa menampilkan satu frame. Potongan
+       ekor disimpan di memori supaya permintaan itu tidak perlu menunggu
+       jaringan lagi. */
+    private class Tail(val start: Long, val total: Long, val bytes: ByteArray, val until: Long)
+    private val tails = object : java.util.LinkedHashMap<String, Tail>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Tail>) = size > 4
+    }
+    private val warming = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Ukuran berkas yang sudah diketahui dari header Content-Range. */
+    private val totals = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val warmLatches = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
     private val posterHeaders = mapOf("Cache-Control" to "private, max-age=${POSTER_TTL / 1000}", "X-Content-Type-Options" to "nosniff")
     companion object {
         private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
         private const val IMAGE_ACCEPT = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
         private const val ACCEPT_LANGUAGE = "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
         private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+        private const val BERKAS_HOST = "stream-stor.berkasdrive.com"
+        private const val TAIL_BYTES = 1024L * 1024
+        private const val TAIL_TTL = 30L * 60 * 1000
+        /** Batas tunggu pemanasan ekor yang sedang berjalan. */
+        private const val TAIL_WAIT_MS = 6000L
         private const val POSTER_TTL = 7L * 24 * 60 * 60 * 1000
         private const val MAX_POSTER = 4 * 1024 * 1024
         private const val RELAY_ONLY_WINDOW = 30L * 60 * 1000
@@ -225,12 +242,113 @@ class PublicNetwork(posterCache: Cache) {
         }
         return WebResourceResponse(mime, null, 200, "OK", posterHeadersOf(bytes.size), ByteArrayInputStream(bytes))
     }
+    private fun headerOf(headers: Map<String, String>, name: String): String? =
+        headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+
+    /** Potongan ekor yang menutupi seluruh jendela `start`..`end`. */
+    private fun tailSlice(key: String, start: Long, end: Long?): Tail? {
+        val entry = synchronized(tails) { tails[key] } ?: return null
+        if (entry.until <= System.currentTimeMillis()) { synchronized(tails) { tails.remove(key) }; return null }
+        val last = minOf(end ?: entry.total - 1, entry.total - 1)
+        if (start < entry.start || last < start) return null
+        val from = (start - entry.start).toInt()
+        val to = (last - entry.start + 1).toInt()
+        if (to > entry.bytes.size) return null
+        return Tail(start, entry.total, entry.bytes.copyOfRange(from, to), entry.until)
+    }
+
+    private fun tailResponse(slice: Tail): WebResourceResponse {
+        val last = slice.start + slice.bytes.size - 1
+        val headers = mapOf(
+            "Content-Range" to "bytes ${slice.start}-$last/${slice.total}",
+            "Content-Length" to slice.bytes.size.toString(),
+            "Accept-Ranges" to "bytes",
+            "Cache-Control" to "private, max-age=3600",
+            "X-Content-Type-Options" to "nosniff",
+        )
+        return WebResourceResponse("video/mp4", null, 206, "Partial Content", headers, ByteArrayInputStream(slice.bytes))
+    }
+
+    fun forgetTail(value: String) {
+        val key = runCatching { url(value).toString() }.getOrNull() ?: return
+        synchronized(tails) { tails.remove(key) }
+        totals.remove(key)
+    }
+
+    /**
+     * Tunggu pemanasan ekor yang sedang berjalan bila jendela yang diminta
+     * tercakup olehnya. Memakai byte yang sama, jadi lebih cepat dan tidak
+     * mengunduh dua kali di jaringan lambat.
+     */
+    private fun awaitWarm(key: String, start: Long, end: Long?) {
+        val total = totals[key] ?: return
+        if (!warming.contains(key)) return
+        val last = minOf(end ?: total - 1, total - 1)
+        if (start < total - TAIL_BYTES || last < start) return
+        warmLatches[key]?.await(TAIL_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * Siapkan 1 MB terakhir sebuah berkas BerkasDrive. Dipanggil dari halaman
+     * saat tautan sumber baru saja didapat, jadi selesai sebelum pemutar
+     * meminta ekornya. Kegagalan diabaikan: pemutaran tetap jalan tanpa ini.
+     */
+    fun warmTail(value: String) {
+        val target = runCatching { url(value) }.getOrNull() ?: return
+        if (target.host != BERKAS_HOST) return
+        val key = target.toString()
+        synchronized(tails) { if (tails[key]?.let { it.until > System.currentTimeMillis() } == true) return }
+        /* Latch dipasang sebelum penanda pemanasan supaya permintaan yang
+           datang di antaranya tetap bisa menunggu, bukan melewatkan cache. */
+        val latch = java.util.concurrent.CountDownLatch(1)
+        if (warmLatches.putIfAbsent(key, latch) != null) return
+        if (!warming.add(key)) { warmLatches.remove(key); return }
+        try {
+            /* Satu permintaan akhiran sekaligus memberi ukuran berkas dan byte
+               ekornya, jadi pemanasan hanya sekali perjalanan pulang-pergi. */
+            fetch(key, headers = mapOf("Range" to "bytes=-$TAIL_BYTES"), media = true).use { response ->
+                if (!response.isSuccessful) return
+                val total = response.header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: 0L
+                /* Ukuran diketahui sebelum badannya selesai, jadi permintaan
+                   pemutar yang datang di tengah pemanasan bisa menunggu. */
+                if (total > 0) totals[key] = total
+                val bytes = response.body?.bytes() ?: return
+                if (total <= 0 || bytes.isEmpty()) return
+                synchronized(tails) {
+                    tails[key] = Tail(total - bytes.size, total, bytes, System.currentTimeMillis() + TAIL_TTL)
+                }
+            }
+        } catch (_: Exception) {
+            /* Pemanasan bersifat best effort. */
+        } finally {
+            warming.remove(key)
+            warmLatches.remove(key)?.countDown()
+        }
+    }
+
     fun resource(value: String, method: String, headers: Map<String, String>, metadata: Boolean, follow: Boolean = true, image: Boolean = false): WebResourceResponse {
         if (image && !metadata && method == "GET") {
             val target = runCatching { url(value) }.getOrNull()
             if (target != null) return cachedPoster(target) ?: imageResponse(target, value, headers)
         }
-        val r = fetch(value, method, headers, follow = follow, media = !metadata && !image, image = image)
+        val media = !metadata && !image
+        if (media) {
+            val target = runCatching { url(value) }.getOrNull()
+            if (target != null && target.host == BERKAS_HOST) {
+                val parsed = runCatching { MediaPolicy.parseRange(headerOf(headers, "Range")) }.getOrNull()
+                val key = target.toString()
+                var slice = parsed?.start?.let { tailSlice(key, it, parsed.end) }
+                if (slice == null && parsed?.start != null) {
+                    awaitWarm(key, parsed.start, parsed.end)
+                    slice = tailSlice(key, parsed.start, parsed.end)
+                }
+                if (slice != null) return tailResponse(slice)
+            }
+        }
+        val r = fetch(value, method, headers, follow = follow, media = media, image = image)
+        /* Tautan BerkasDrive membawa token; 403/404 berarti tautan yang
+           tersimpan sudah tidak berlaku. Buang potongan ekornya. */
+        if (media && r.code in setOf(403, 404, 410)) forgetTail(value)
         val mime = r.header("Content-Type").orEmpty().substringBefore(';').ifBlank { "application/octet-stream" }
         val safeHeaders = mutableMapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff", "Content-Security-Policy" to "sandbox; default-src 'none'")
         if (image && r.isSuccessful && mime.startsWith("image/") && !r.cacheControl.noStore && !r.cacheControl.noCache) {

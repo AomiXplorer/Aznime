@@ -148,7 +148,7 @@ test('BerkasDrive resolves matching episode qualities once and precedes iframe m
   const html = '<main class="post-page"><h1>BerkasDrive regression</h1></main><script>self.__next_f.push(' +
     JSON.stringify(flight) + ')</script>';
   const requests: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, options?: RequestInit) => {
     const url = String(input);
     requests.push(url);
     if (url === `${base}/${slug}/`) return new Response(html);
@@ -156,12 +156,18 @@ test('BerkasDrive resolves matching episode qualities once and precedes iframe m
       return new Response('<div data-media-id="abc" data-src="https://stream-stor.berkasdrive.com/v/v1.' +
         (url === hd.playUrl ? 'hd' : 'sd') + '"></div>');
     }
+    /* Pemanasan ekor berkas berjalan di latar belakang. */
+    if (url.startsWith('https://stream-stor.berkasdrive.com/v/')) {
+      const range = new Headers(options?.headers).get('range');
+      if (range === 'bytes=0-0') return new Response(new Uint8Array(1), { status: 206, headers: { 'content-range': 'bytes 0-0/64' } });
+      return new Response(new Uint8Array(0), { status: 206 });
+    }
     throw new Error('Unexpected network request');
   });
   const [first, concurrent] = await Promise.all([
     getNimegamiStream(slug + '#1'), getNimegamiStream(slug + '#1'),
   ]);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.filter((url) => !url.startsWith('https://stream-stor.berkasdrive.com/')).length, 3);
   assert.deepEqual(first, concurrent);
   const mirrors = proxiedVideoMirrors(malzServersToMirrors(first.servers));
   assert.deepEqual(mirrors.map((server) => [server.name, server.type]), [

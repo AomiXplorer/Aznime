@@ -23,12 +23,39 @@ object MediaPolicy {
         return url.newBuilder().setQueryParameter("resize", "${width.coerceIn(64, 1920)},${height.coerceIn(64, 1920)}").build()
     }
 
-    fun range(input: String?): String {
-        val match = requireNotNull(Regex("bytes=(\\d+)-(\\d*)").matchEntire(input ?: "bytes=0-"))
-        val start = match.groupValues[1].toLong()
-        val limit = Math.addExact(start, 4L * 1024 * 1024 - 1)
-        val end = match.groupValues[2].ifEmpty { limit.toString() }.toLong()
-        require(end >= start)
-        return "bytes=$start-${minOf(end, limit)}"
+    /**
+     * Rentang byte yang diminta pemutar media, sudah dinormalkan.
+     *
+     * `bytes=a-b`, `bytes=a-`, atau `bytes=-n`. Rentang ganda ditolak karena
+     * tidak pernah dipakai pemutar media dan tidak bisa dijawab satu aliran.
+     * `start` null berarti rentang akhiran, `end` null berarti sampai akhir.
+     */
+    data class ByteRange(val header: String, val start: Long?, val end: Long?)
+
+    fun parseRange(input: String?): ByteRange {
+        val value = input?.trim().orEmpty().ifEmpty { "bytes=0-" }
+        val match = requireNotNull(Regex("bytes=(\\d*)-(\\d*)").matchEntire(value)) { "Rentang video tidak valid." }
+        val (rawStart, rawEnd) = match.destructured
+        require(rawStart.isNotEmpty() || rawEnd.isNotEmpty()) { "Rentang video tidak valid." }
+        if (rawStart.isEmpty()) {
+            val suffix = requireNotNull(rawEnd.toLongOrNull()) { "Rentang video tidak valid." }
+            require(suffix > 0) { "Rentang video tidak valid." }
+            return ByteRange("bytes=-$suffix", null, null)
+        }
+        val start = requireNotNull(rawStart.toLongOrNull()) { "Rentang video tidak valid." }
+        require(start >= 0) { "Rentang video tidak valid." }
+        if (rawEnd.isEmpty()) return ByteRange("bytes=$start-", start, null)
+        val end = requireNotNull(rawEnd.toLongOrNull()) { "Rentang video tidak valid." }
+        require(end >= start) { "Rentang video tidak valid." }
+        return ByteRange("bytes=$start-$end", start, end)
     }
+
+    /**
+     * Rentang diteruskan apa adanya ke sumber.
+     *
+     * Dulu setiap balasan dipotong 4 MB, jadi berkas BerkasDrive 138 MB butuh
+     * puluhan permintaan berurutan. Setiap permintaan menambah satu perjalanan
+     * pulang-pergi lewat jembatan WebView, dan pemutaran tersendat terus.
+     */
+    fun range(input: String?): String = parseRange(input).header
 }

@@ -149,6 +149,14 @@ private class SiteFrame(context: Context, private val vm: MainViewModel, private
         }
         "external" -> { val u = Uri.parse(data["url"].asString); require(u.scheme in setOf("https", "mailto") && u.toString().length <= 4096); withContext(Dispatchers.Main) { context.startActivity(Intent(Intent.ACTION_VIEW, u)) }; true }
         "logout", "reauth" -> { vm.repo.logout(); true }
+        "warmMedia" -> {
+            /* Dipanggil halaman begitu tautan BerkasDrive didapat, jauh sebelum
+               pemutar meminta ujung berkas. Tidak ditunggu. */
+            val url = data["url"].asString
+            require(url.length <= 2048)
+            scope.launch(Dispatchers.IO) { public.warmTail(url) }
+            true
+        }
         "nativePlayer" -> { val id = data["episodeId"].asString; require(Regex("[a-zA-Z0-9._-]{1,300}").matches(id)); withContext(Dispatchers.Main) { nativePlayer(id) }; true }
         "extras" -> { withContext(Dispatchers.Main) { extras() }; true }
         else -> error("Operasi tidak diizinkan.")

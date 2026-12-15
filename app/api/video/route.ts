@@ -1,6 +1,8 @@
 import type { NextRequest } from 'next/server';
 import { rateLimitGuard } from '@/lib/api-guard';
 import { berkasDriveDispatcher, NIMEGAMI_BASE_URL } from '@/lib/nimegami';
+import { forgetMediaTail, pendingMediaTail, prefetchMediaTail, readMediaTail, tailState } from '@/lib/media-tail';
+import { parseRange } from '@/lib/media-range';
 
 /**
  * Proksi berkas video arsip Malz.
@@ -48,14 +50,17 @@ const PASSTHROUGH = [
 
 const HLS_PATTERN = /\.m3u8(\?|$)/i;
 
-export const dynamic = 'force-dynamic';
-
 function redirectTo(target: URL): Response {
   return new Response(null, {
     status: 307,
     headers: { location: target.toString(), 'cache-control': 'no-store' },
   });
 }
+
+/** Batas tunggu pemanasan ekor yang sedang berjalan. */
+const TAIL_WAIT = 6000;
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const limited = await rateLimitGuard(req, { name: 'video', limit: 240, windowSeconds: 60 });
@@ -91,16 +96,38 @@ export async function GET(req: NextRequest) {
 
   let range = req.headers.get('range');
   if (berkasDrive) {
-    // Bounded responses keep seeking and buffering within serverless limits.
-    const chunkBytes = 4 * 1024 * 1024;
-    const match = (range || 'bytes=0-').match(/^bytes=(\d+)-(\d*)$/);
-    if (!match) return new Response('Rentang video tidak valid', { status: 416 });
-    const start = Number(match[1]);
-    const requestedEnd = match[2] ? Number(match[2]) : start + chunkBytes - 1;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd) || requestedEnd < start) {
-      return new Response('Rentang video tidak valid', { status: 416 });
+    /* Rentang diteruskan apa adanya. Dulu setiap balasan dipotong 4 MB, jadi
+       berkas 138 MB butuh puluhan permintaan berurutan; tiap permintaan
+       menambah satu perjalanan pulang-pergi dan pemutaran tersendat. Potongan
+       ekor yang sudah disiapkan lebih dulu dilayani dari memori. */
+    const parsed = parseRange(range);
+    if (!parsed) return new Response('Rentang video tidak valid', { status: 416 });
+    range = parsed.header;
+    const key = target.toString();
+    if (parsed.start !== null) {
+      const state = tailState(key, parsed.start, parsed.end);
+      /* Permintaan moov datang beberapa ratus milidetik setelah pemutaran
+         dimulai, sementara pemanasan ekor butuh lebih lama di jaringan lambat.
+         Menunggu pemanasan yang sedang jalan memakai byte yang sama, jadi lebih
+         cepat dan tidak mengunduh dua kali. */
+      if (state === 'pending') {
+        const running = pendingMediaTail(key);
+        if (running) await Promise.race([running, new Promise((resolve) => setTimeout(resolve, TAIL_WAIT))]);
+      }
+      const slice = readMediaTail(key, parsed.start, parsed.end);
+      if (slice) {
+        return new Response(slice.bytes as unknown as BodyInit, {
+          status: 206,
+          headers: {
+            'content-type': 'video/mp4',
+            'content-length': String(slice.bytes.length),
+            'content-range': `bytes ${slice.start}-${slice.end}/${slice.total}`,
+            'accept-ranges': 'bytes',
+            'cache-control': 'private, max-age=3600',
+          },
+        });
+      }
     }
-    range = `bytes=${start}-${Math.min(requestedEnd, start + chunkBytes - 1)}`;
   }
   const headers: Record<string, string> = {
     Accept: '*/*',
@@ -109,19 +136,26 @@ export async function GET(req: NextRequest) {
   };
   if (range) headers.Range = range;
 
+  /* Batas waktu hanya berlaku sampai header diterima. Setelah itu balasan
+     dialirkan selama pengguna masih menonton, karena memutus di tengah
+     streaming adalah penyebab video berhenti sendiri. */
+  const abort = new AbortController();
+  const deadline = setTimeout(() => abort.abort(), 25_000);
   let upstream: Response;
   try {
     const options = {
       headers,
       cache: 'no-store' as const,
       redirect: berkasDrive ? 'error' as const : 'follow' as const,
-      signal: AbortSignal.timeout(25_000),
+      signal: abort.signal,
       ...(berkasDrive ? { dispatcher: berkasDriveDispatcher() } : {}),
     };
     upstream = await fetch(target.toString(), options);
   } catch {
+    clearTimeout(deadline);
     return new Response('Gagal menghubungi sumber video', { status: 502 });
   }
+  clearTimeout(deadline);
 
   if (upstream.status === 416) {
     const out = new Headers();
@@ -132,6 +166,10 @@ export async function GET(req: NextRequest) {
 
   if (!upstream.ok) {
     await upstream.body?.cancel();
+    /* Tautan BerkasDrive membawa token; balasan 403/404 berarti tautan yang
+       tersimpan sudah tidak berlaku. Buang potongan ekornya supaya percobaan
+       berikutnya memakai tautan baru. */
+    if (berkasDrive) forgetMediaTail(target.toString());
     /* 403 `cf-mitigated: challenge`, 401, dan 429 berarti host menolak IP server
        atau membatasi laju. Browser pengunjung masih bisa mengambil berkasnya. */
     if (!berkasDrive && !isHls && [401, 403, 429].includes(upstream.status)) {
@@ -146,7 +184,29 @@ export async function GET(req: NextRequest) {
     if (value) out.set(key, value);
   }
   if (!out.has('accept-ranges')) out.set('accept-ranges', 'bytes');
-  out.set('cache-control', berkasDrive ? 'private, no-store' : 'public, max-age=3600');
+  /* Tautan BerkasDrive memuat token unik, jadi cache peramban tidak mungkin
+     menyajikan berkas lain. Cache ini yang membuat menggeser waktu ke bagian
+     yang sudah ditonton tidak mengunduh ulang. */
+  out.set('cache-control', berkasDrive ? 'private, max-age=3600' : 'public, max-age=3600');
 
-  return new Response(upstream.body, { status: upstream.status, headers: out });
+  /* Kalau ekornya belum siap, siapkan sekarang untuk permintaan berikutnya. */
+  if (berkasDrive) void prefetchMediaTail(target.toString());
+
+  if (!upstream.body) return new Response(null, { status: upstream.status, headers: out });
+  /* Hentikan unduhan hulu begitu peramban menutup koneksi. Tanpa ini proksi
+     terus mengunduh seluruh berkas 138 MB walau pemutar sudah pindah posisi. */
+  const reader = upstream.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) { controller.close(); return; }
+        controller.enqueue(value);
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    cancel(reason) { void reader.cancel(reason); },
+  });
+  return new Response(body, { status: upstream.status, headers: out });
 }
